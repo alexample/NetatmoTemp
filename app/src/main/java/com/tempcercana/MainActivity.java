@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -19,6 +20,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,6 +34,7 @@ public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval;
     private CheckBox asConversation;
+    private String shownRefresh = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +60,7 @@ public class MainActivity extends Activity {
 
         clientId = field(root, "Client ID", p.getString("client_id", ""), false);
         clientSecret = field(root, "Client secret", p.getString("client_secret", ""), true);
+        shownRefresh = p.getString("refresh_token", "");
         refreshToken = field(root, "Refresh token", p.getString("refresh_token", ""), true);
         interval = field(root, "Intervalo de actualización (minutos, mín. 5)",
                 String.valueOf(p.getInt("interval_min", 10)), false);
@@ -75,6 +84,34 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Detenido", Toast.LENGTH_SHORT).show();
         });
         root.addView(stop);
+
+        TextView bk = new TextView(this);
+        bk.setPadding(0, pad * 2, 0, 0);
+        bk.setText(Html.fromHtml("<b>Copia de seguridad</b><br>Exporta justo antes de desinstalar "
+                + "y vuelve a importar después de instalar la versión nueva.", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(bk);
+
+        Button export = new Button(this);
+        export.setText("Exportar configuración");
+        export.setOnClickListener(v -> {
+            save();
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json")
+                    .putExtra(Intent.EXTRA_TITLE, "netatmotemp-config.json");
+            startActivityForResult(i, REQ_EXPORT);
+        });
+        root.addView(export);
+
+        Button imp = new Button(this);
+        imp.setText("Importar configuración");
+        imp.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*");
+            startActivityForResult(i, REQ_IMPORT);
+        });
+        root.addView(imp);
 
         TextView note = new TextView(this);
         note.setPadding(0, pad, 0, 0);
@@ -101,11 +138,56 @@ public class MainActivity extends Activity {
         return et;
     }
 
+    private static final int REQ_EXPORT = 10, REQ_IMPORT = 11;
+    private static final String[] STR_KEYS = {"client_id", "client_secret", "refresh_token", "access_token"};
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        try {
+            if (requestCode == REQ_EXPORT) {
+                JSONObject j = new JSONObject();
+                for (String k : STR_KEYS) j.put(k, p.getString(k, ""));
+                j.put("expires_at", p.getLong("expires_at", 0));
+                j.put("interval_min", p.getInt("interval_min", 10));
+                j.put("as_conversation", p.getBoolean("as_conversation", true));
+                try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
+                    os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
+                }
+                Toast.makeText(this, "Configuración exportada", Toast.LENGTH_LONG).show();
+            } else if (requestCode == REQ_IMPORT) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                }
+                JSONObject j = new JSONObject(bos.toString("UTF-8"));
+                SharedPreferences.Editor e = p.edit();
+                for (String k : STR_KEYS) if (j.has(k)) e.putString(k, j.optString(k));
+                if (j.has("expires_at")) e.putLong("expires_at", j.optLong("expires_at"));
+                if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
+                if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
+                e.commit();
+                Toast.makeText(this, "Configuración importada. Pulsa «Guardar e iniciar»", Toast.LENGTH_LONG).show();
+                recreate(); // recargar los campos con los valores importados
+            }
+        } catch (Exception ex) {
+            Toast.makeText(this, "Error: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void save() {
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
         SharedPreferences.Editor e = p.edit();
         String rt = refreshToken.getText().toString().trim();
-        if (!rt.equals(p.getString("refresh_token", ""))) {
+        if (rt.equals(shownRefresh)) {
+            // El usuario no lo ha tocado: conservar el guardado, que el servicio puede haber renovado.
+            rt = p.getString("refresh_token", rt);
+        } else {
             e.remove("access_token").remove("expires_at"); // credenciales nuevas: forzar renovación
         }
         int min = 10;
