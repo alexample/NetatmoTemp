@@ -41,7 +41,13 @@ public class TempService extends Service {
     private Handler worker;
     private LocationManager lm;
     private volatile Location lastLocation;
+    static final String ACTION_REPOST = "com.tempcercana.REPOST";
+
     private String lastTempText = "--";
+    private volatile String lastIcon = "--";
+    private volatile String lastTitle = "Buscando estación…";
+    private volatile String lastText = null;
+    private boolean running = false;
 
     private final LocationListener listener = loc -> lastLocation = loc;
 
@@ -68,28 +74,56 @@ public class TempService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        try {
-            Notification n = build("--", "Buscando estación…", null);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
-            } else {
-                startForeground(NOTIF_ID, n);
-            }
-        } catch (Exception e) {
-            // Sin permiso de ubicación o arranque no permitido en segundo plano.
+        String action = intent != null ? intent.getAction() : null;
+        if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("enabled", false)) {
+            stopSelf(); // el usuario lo detuvo: no revivir
+            return START_NOT_STICKY;
+        }
+        if (!goForeground()) {
             stopSelf();
             return START_NOT_STICKY;
         }
 
-        if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
+        if (running && ACTION_REPOST.equals(action)) {
+            return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
+        }
+        if (running && ACTION_REFRESH.equals(action)) {
             worker.post(this::update);
             return START_STICKY;
         }
+        running = true;
 
         startLocationUpdates();
         main.removeCallbacks(tick);
         main.post(tick);
         return START_STICKY;
+    }
+
+    /**
+     * Pasa a primer plano. Intenta el tipo "location"; si Android no lo permite
+     * (p. ej. al arrancar tras reiniciar el móvil), usa "specialUse" y la última ubicación guardada.
+     */
+    private boolean goForeground() {
+        Notification n = build(lastIcon, lastTitle, lastText);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+            return true;
+        } catch (Exception e) {
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                } else {
+                    startForeground(NOTIF_ID, n);
+                }
+                return true;
+            } catch (Exception e2) {
+                return false;
+            }
+        }
     }
 
     private long intervalMs() {
@@ -130,12 +164,23 @@ public class TempService extends Service {
     @SuppressWarnings("MissingPermission")
     private Location bestLocation() {
         Location best = lastLocation;
-        if (!hasLocationPermission()) return best;
-        for (String prov : lm.getAllProviders()) {
+        if (hasLocationPermission()) for (String prov : lm.getAllProviders()) {
             try {
                 Location l = lm.getLastKnownLocation(prov);
                 if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
             } catch (Exception ignored) {}
+        }
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (best != null) {
+            // Guardar para usarla tras un reinicio, cuando Android aún no da acceso a la ubicación.
+            p.edit().putString("last_lat", String.valueOf(best.getLatitude()))
+                    .putString("last_lon", String.valueOf(best.getLongitude())).apply();
+        } else if (p.contains("last_lat")) {
+            try {
+                best = new Location("saved");
+                best.setLatitude(Double.parseDouble(p.getString("last_lat", "0")));
+                best.setLongitude(Double.parseDouble(p.getString("last_lon", "0")));
+            } catch (Exception e) { best = null; }
         }
         return best;
     }
@@ -167,6 +212,9 @@ public class TempService extends Service {
     }
 
     private void show(String iconText, String title, String text) {
+        lastIcon = iconText;
+        lastTitle = title;
+        lastText = text;
         Notification n = build(iconText, title, text);
         main.post(() -> getSystemService(NotificationManager.class).notify(NOTIF_ID, n));
     }
@@ -177,6 +225,9 @@ public class TempService extends Service {
         PendingIntent refresh = PendingIntent.getService(this, 1,
                 new Intent(this, TempService.class).setAction(ACTION_REFRESH),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent repost = PendingIntent.getService(this, 2,
+                new Intent(this, TempService.class).setAction(ACTION_REPOST),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(Icon.createWithBitmap(textIcon(iconText)))
@@ -185,6 +236,7 @@ public class TempService extends Service {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(open)
+                .setDeleteIntent(repost) // si se descarta, se vuelve a mostrar
                 .addAction(new Notification.Action.Builder((Icon) null, "Actualizar", refresh).build());
         if (text != null) b.setContentText(text);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

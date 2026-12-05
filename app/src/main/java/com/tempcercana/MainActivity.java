@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
         Button stop = new Button(this);
         stop.setText("Detener");
         stop.setOnClickListener(v -> {
+            getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply();
             stopService(new Intent(this, TempService.class));
             Toast.makeText(this, "Detenido", Toast.LENGTH_SHORT).show();
         });
@@ -134,6 +135,7 @@ public class MainActivity extends Activity {
     }
 
     private void startTempService() {
+        getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", true).commit();
         Intent i = new Intent(this, TempService.class);
         stopService(i); // reinicia para aplicar la configuración nueva
         startForegroundService(i);
