@@ -17,6 +17,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.location.Location;
@@ -375,20 +376,43 @@ public class TempService extends Service {
         return 0xFFC62828;
     }
 
+    /**
+     * Icono de la barra de estado: la parte entera en grande y los decimales más pequeños,
+     * con letra estrecha y sin el símbolo de grados para aprovechar todo el espacio.
+     */
     private static Bitmap textIcon(String s) {
         int size = 128;
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(Color.WHITE);
-        p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(size);
-        float w = p.measureText(s);
-        if (w > size * 0.98f) p.setTextSize(size * size * 0.98f / w);
-        Paint.FontMetrics fm = p.getFontMetrics();
-        float y = size / 2f - (fm.ascent + fm.descent) / 2f;
-        c.drawText(s, size / 2f, y, p);
+        String t = s.replace("°", "").trim();
+        int sep = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
+        String big = sep > 0 ? t.substring(0, sep) : t;
+        String small = sep > 0 ? t.substring(sep) : "";
+
+        Paint pb = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pb.setColor(Color.WHITE);
+        pb.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        pb.setLetterSpacing(-0.04f);
+        Paint ps = new Paint(pb);
+        final float ratio = 0.62f;
+
+        // Tamaño para que los dígitos ocupen toda la altura; si no caben a lo ancho, se reduce.
+        float ts = size / 0.72f;
+        pb.setTextSize(ts);
+        ps.setTextSize(ts * ratio);
+        float w = pb.measureText(big) + ps.measureText(small);
+        if (w > size) {
+            ts *= size / w;
+            pb.setTextSize(ts);
+            ps.setTextSize(ts * ratio);
+            w = pb.measureText(big) + ps.measureText(small);
+        }
+        Rect r = new Rect();
+        pb.getTextBounds(big, 0, big.length(), r);
+        float y = size / 2f - r.exactCenterY();
+        float x = (size - w) / 2f;
+        c.drawText(big, x, y, pb);
+        if (!small.isEmpty()) c.drawText(small, x + pb.measureText(big), y, ps);
         return bmp;
     }
 
