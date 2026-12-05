@@ -245,7 +245,7 @@ public class TempService extends Service {
             lastBig = big.toString();
             publishShortcut(lastTempText);
             show(lastTempText, title, text);
-            maybeReport(s, addr.toString(), dist, time);
+            maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
         } catch (Exception e) {
             lastBig = null;
             show(lastTempText, "Error al actualizar", e.getMessage());
@@ -358,7 +358,8 @@ public class TempService extends Service {
     static final int REPORT_ID = 2;
 
     /** Envía el parte con todos los datos si toca según el intervalo configurado. */
-    private void maybeReport(NetatmoClient.Station s, String addr, String dist, String time) {
+    private void maybeReport(NetatmoClient.Station s, String addr, String dist, String time,
+                             double myLat, double myLon) {
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
         int every = p.getInt("report_min", 60);
         if (every <= 0) return;
@@ -366,6 +367,28 @@ public class TempService extends Service {
         // Margen de 1 min para que no se salte un parte por pocos segundos de diferencia.
         if (now - p.getLong("last_report", 0) < every * 60_000L - 60_000L) return;
         p.edit().putLong("last_report", now).apply();
+
+        // Si la estación no mide lluvia o viento, se toman de la estación más cercana que sí lo haga.
+        String rainFrom = null, windFrom = null;
+        if (Double.isNaN(s.rain60) && Double.isNaN(s.rain24) && Double.isNaN(s.rainLive)) {
+            try {
+                NetatmoClient.Station r = NetatmoClient.nearestWith(this, myLat, myLon, "rain");
+                if (r != null) {
+                    s.rain60 = r.rain60; s.rain24 = r.rain24; s.rainLive = r.rainLive;
+                    rainFrom = otherStation(r);
+                }
+            } catch (Exception ignored) {}
+        }
+        if (Double.isNaN(s.windStrength)) {
+            try {
+                NetatmoClient.Station w = NetatmoClient.nearestWith(this, myLat, myLon, "wind");
+                if (w != null) {
+                    s.windStrength = w.windStrength; s.windAngle = w.windAngle;
+                    s.gustStrength = w.gustStrength; s.gustAngle = w.gustAngle;
+                    windFrom = otherStation(w);
+                }
+            } catch (Exception ignored) {}
+        }
 
         Locale l = Locale.getDefault();
         StringBuilder b = new StringBuilder();
@@ -377,6 +400,7 @@ public class TempService extends Service {
             if (!Double.isNaN(s.rainLive)) b.append(String.format(l, " ahora %.1f mm", s.rainLive));
             if (!Double.isNaN(s.rain60)) b.append(String.format(l, " · 1 h %.1f mm", s.rain60));
             if (!Double.isNaN(s.rain24)) b.append(String.format(l, " · 24 h %.1f mm", s.rain24));
+            if (rainFrom != null) b.append("\n    (").append(rainFrom).append(")");
         }
         if (!Double.isNaN(s.windStrength)) {
             b.append(String.format(l, "\n💨 Viento: %.0f km/h", s.windStrength));
@@ -385,6 +409,7 @@ public class TempService extends Service {
                 b.append(String.format(l, " · ráfagas %.0f km/h", s.gustStrength));
                 if (!Double.isNaN(s.gustAngle)) b.append(" ").append(compass(s.gustAngle));
             }
+            if (windFrom != null) b.append("\n    (").append(windFrom).append(")");
         }
         b.append("\n📍 ").append(addr.isEmpty() ? "Estación" : addr).append(" · a ").append(dist);
         if (s.altitude != Integer.MIN_VALUE) b.append(" · ").append(s.altitude).append(" m alt.");
@@ -409,6 +434,25 @@ public class TempService extends Service {
                 .setContentIntent(open)
                 .build();
         main.post(() -> getSystemService(NotificationManager.class).notify(REPORT_ID, n));
+    }
+
+    /** Texto "otra estación a 2,3 km · Calle X" para indicar de dónde sale el dato. */
+    private String otherStation(NetatmoClient.Station o) {
+        String d = o.distanceM < 1000
+                ? String.format(Locale.getDefault(), "%.0f m", o.distanceM)
+                : String.format(Locale.getDefault(), "%.1f km", o.distanceM / 1000f);
+        String street = "";
+        try {
+            if (Geocoder.isPresent()) {
+                @SuppressWarnings("deprecation")
+                List<Address> list = new Geocoder(this, Locale.getDefault()).getFromLocation(o.lat, o.lon, 1);
+                if (list != null && !list.isEmpty() && list.get(0).getThoroughfare() != null) {
+                    street = list.get(0).getThoroughfare();
+                }
+            }
+        } catch (Exception ignored) {}
+        if (street.isEmpty()) street = !o.street.isEmpty() ? o.street : o.city;
+        return "otra estación a " + d + (street.isEmpty() ? "" : " · " + street);
     }
 
     private static String compass(double deg) {

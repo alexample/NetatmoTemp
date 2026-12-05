@@ -68,14 +68,7 @@ public class NetatmoClient {
                 + "?lat_ne=" + fmt(lat + d) + "&lon_ne=" + fmt(lon + d)
                 + "&lat_sw=" + fmt(lat - d) + "&lon_sw=" + fmt(lon - d)
                 + "&required_data=temperature&filter=true";
-        String resp;
-        try {
-            resp = get(url, accessToken(c, false));
-        } catch (ApiException e) {
-            if (e.httpCode == 401 || e.httpCode == 403) {
-                resp = get(url, accessToken(c, true)); // token caducado: forzar renovación
-            } else throw e;
-        }
+        String resp = fetch(c, url);
 
         JSONArray body = new JSONObject(resp).optJSONArray("body");
         if (body == null) return null;
@@ -138,6 +131,73 @@ public class NetatmoClient {
             if (chosenHere) fillExtras(best, measures);
         }
         return best;
+    }
+
+    /**
+     * Estación más cercana que tenga pluviómetro ("rain") o anemómetro ("wind"), para completar
+     * el parte cuando la estación principal no mide esos datos. Amplía el radio hasta ~50 km.
+     */
+    public static Station nearestWith(Context c, double lat, double lon, String kind) throws Exception {
+        double[] deltas = {0.05, 0.15, 0.45};
+        for (double d : deltas) {
+            String url = PUBLIC_URL
+                    + "?lat_ne=" + fmt(lat + d) + "&lon_ne=" + fmt(lon + d)
+                    + "&lat_sw=" + fmt(lat - d) + "&lon_sw=" + fmt(lon - d)
+                    + "&required_data=" + kind + "&filter=true";
+            JSONArray body = new JSONObject(fetch(c, url)).optJSONArray("body");
+            if (body == null) continue;
+            long now = System.currentTimeMillis() / 1000;
+            Station best = null;
+            float[] dist = new float[1];
+            for (int i = 0; i < body.length(); i++) {
+                JSONObject st = body.optJSONObject(i);
+                if (st == null) continue;
+                JSONObject place = st.optJSONObject("place");
+                JSONObject measures = st.optJSONObject("measures");
+                if (place == null || measures == null) continue;
+                JSONArray loc = place.optJSONArray("location");
+                if (loc == null || loc.length() < 2) continue;
+                Station cand = new Station();
+                fillExtras(cand, measures);
+                long ts = "wind".equals(kind) ? windTs(measures) : rainTs(measures);
+                if (ts > 0 && now - ts > MAX_AGE_S) continue; // dato viejo
+                boolean has = "wind".equals(kind) ? !Double.isNaN(cand.windStrength)
+                        : !Double.isNaN(cand.rain60) || !Double.isNaN(cand.rain24) || !Double.isNaN(cand.rainLive);
+                if (!has) continue;
+                cand.lon = loc.optDouble(0);
+                cand.lat = loc.optDouble(1);
+                Location.distanceBetween(lat, lon, cand.lat, cand.lon, dist);
+                cand.distanceM = dist[0];
+                cand.city = place.optString("city", "");
+                cand.street = place.optString("street", "");
+                cand.id = st.optString("_id", "");
+                if (best == null || cand.distanceM < best.distanceM) best = cand;
+            }
+            if (best != null) return best;
+        }
+        return null;
+    }
+
+    private static long windTs(JSONObject measures) { return modTs(measures, "wind_timeutc"); }
+    private static long rainTs(JSONObject measures) { return modTs(measures, "rain_timeutc"); }
+
+    private static long modTs(JSONObject measures, String key) {
+        Iterator<String> keys = measures.keys();
+        while (keys.hasNext()) {
+            JSONObject m = measures.optJSONObject(keys.next());
+            if (m != null && m.has(key)) return m.optLong(key, 0);
+        }
+        return 0;
+    }
+
+    /** GET autenticado, renovando el token si Netatmo lo rechaza. */
+    private static String fetch(Context c, String url) throws Exception {
+        try {
+            return get(url, accessToken(c, false));
+        } catch (ApiException e) {
+            if (e.httpCode == 401 || e.httpCode == 403) return get(url, accessToken(c, true));
+            throw e;
+        }
     }
 
     /** Presión, lluvia y viento de los demás módulos de la estación, si los tiene. */
