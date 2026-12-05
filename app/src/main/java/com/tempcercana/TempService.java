@@ -33,7 +33,7 @@ import java.util.Locale;
 /** Servicio en primer plano que mantiene la temperatura en la barra de notificaciones. */
 public class TempService extends Service {
 
-    static final String CHANNEL = "temp";
+    static final String CHANNEL = "temp_top";
     static final int NOTIF_ID = 1;
     static final String ACTION_REFRESH = "com.tempcercana.REFRESH";
 
@@ -49,6 +49,7 @@ public class TempService extends Service {
     private volatile String lastTitle = "Buscando estación…";
     private volatile String lastText = null;
     private volatile String lastBig = null;
+    private volatile double lastTempValue = Double.NaN;
     private volatile double stLat = Double.NaN, stLon = Double.NaN;
     private boolean running = false;
 
@@ -70,9 +71,15 @@ public class TempService extends Service {
         worker = new Handler(workerThread.getLooper());
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
 
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Temperatura", NotificationManager.IMPORTANCE_LOW);
+        // Importancia normal (sin sonido ni vibración): Android la ordena por delante de las de importancia baja.
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        try { nm.deleteNotificationChannel("temp"); } catch (Exception ignored) {} // canal antiguo
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "Temperatura", NotificationManager.IMPORTANCE_DEFAULT);
         ch.setShowBadge(false);
-        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        ch.enableLights(false);
+        nm.createNotificationChannel(ch);
     }
 
     @Override
@@ -200,6 +207,7 @@ public class TempService extends Service {
                 show("--", "No hay estaciones Netatmo cerca", null);
                 return;
             }
+            lastTempValue = s.temp;
             lastTempText = String.format(Locale.getDefault(), "%.0f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
@@ -267,6 +275,10 @@ public class TempService extends Service {
                 .setSmallIcon(Icon.createWithBitmap(textIcon(iconText)))
                 .setContentTitle(title)
                 .setOngoing(true)
+                // Notificación coloreada de servicio en primer plano: Android la coloca la primera de la lista.
+                .setColorized(true)
+                .setColor(tempColor(lastTempValue))
+                .setCategory(Notification.CATEGORY_STATUS)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(open)
@@ -286,6 +298,16 @@ public class TempService extends Service {
     }
 
     /** Dibuja la temperatura como icono para que se vea directamente en la barra de estado. */
+    /** Color de fondo según la temperatura: azul si hace frío, verde templado, naranja/rojo si hace calor. */
+    private static int tempColor(double t) {
+        if (Double.isNaN(t)) return 0xFF455A64;
+        if (t < 0) return 0xFF1565C0;
+        if (t < 10) return 0xFF0288D1;
+        if (t < 20) return 0xFF2E7D32;
+        if (t < 30) return 0xFFEF6C00;
+        return 0xFFC62828;
+    }
+
     private static Bitmap textIcon(String s) {
         int size = 128;
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
