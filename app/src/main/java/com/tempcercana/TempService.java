@@ -20,6 +20,8 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
+import android.location.Address;
+import android.location.Geocoder;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -32,6 +34,7 @@ import android.os.Looper;
 
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /** Servicio en primer plano que mantiene la temperatura en la barra de notificaciones. */
@@ -216,6 +219,8 @@ public class TempService extends Service {
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
+            String street = streetOf(s);
+            if (!street.isEmpty()) s.street = street;
             String place = !s.street.isEmpty() ? s.street : s.city;
             StringBuilder addr = new StringBuilder(s.street);
             if (!s.city.isEmpty()) addr.append(addr.length() > 0 ? ", " : "").append(s.city);
@@ -224,7 +229,7 @@ public class TempService extends Service {
                     ? String.format(Locale.getDefault(), "%.0f m", s.distanceM)
                     : String.format(Locale.getDefault(), "%.1f km", s.distanceM / 1000f);
             String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(s.timestamp * 1000));
-            String text = "Estación a " + dist + (place.isEmpty() ? "" : " · " + place) + " · " + time;
+            String text = (place.isEmpty() ? "Estación" : place) + " · a " + dist + " · " + time;
             StringBuilder big = new StringBuilder();
             big.append("Ubicación: ").append(addr.length() > 0 ? addr : "desconocida").append('\n');
             big.append("Distancia: ").append(dist);
@@ -315,6 +320,36 @@ public class TempService extends Service {
     }
 
     /** Dibuja la temperatura como icono para que se vea directamente en la barra de estado. */
+    private String cachedStreetKey = null, cachedStreet = "";
+
+    /**
+     * Calle de la estación. Netatmo casi nunca la publica, así que se obtiene de sus coordenadas
+     * con el geocodificador de Android (se guarda para no repetir la consulta).
+     */
+    @SuppressWarnings("deprecation")
+    private String streetOf(NetatmoClient.Station s) {
+        String key = String.format(Locale.US, "%.5f,%.5f", s.lat, s.lon);
+        if (key.equals(cachedStreetKey)) return cachedStreet;
+        String street = "";
+        try {
+            if (Geocoder.isPresent()) {
+                List<Address> list = new Geocoder(this, Locale.getDefault()).getFromLocation(s.lat, s.lon, 1);
+                if (list != null && !list.isEmpty()) {
+                    Address a = list.get(0);
+                    if (a.getThoroughfare() != null) {
+                        street = a.getThoroughfare()
+                                + (a.getSubThoroughfare() != null ? " " + a.getSubThoroughfare() : "");
+                    }
+                    if (s.city.isEmpty() && a.getLocality() != null) s.city = a.getLocality();
+                }
+            }
+        } catch (Exception ignored) {}
+        if (street.isEmpty()) street = s.street; // lo que dé Netatmo, si da algo
+        cachedStreetKey = key;
+        cachedStreet = street;
+        return street;
+    }
+
     static final String SHORTCUT_ID = "temp_conv";
 
     private boolean asConversation() {
@@ -385,9 +420,10 @@ public class TempService extends Service {
         Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         String t = s.replace("°", "").trim();
+        if (t.equals("--")) t = "-";
         int sep = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
         String big = sep > 0 ? t.substring(0, sep) : t;
-        String small = sep > 0 ? t.substring(sep) : "";
+        String small = (sep > 0 ? t.substring(sep) : "") + "°";
 
         Paint pb = new Paint(Paint.ANTI_ALIAS_FLAG);
         pb.setColor(Color.WHITE);
