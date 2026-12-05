@@ -5,10 +5,13 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.Person;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -80,6 +83,7 @@ public class TempService extends Service {
         ch.enableVibration(false);
         ch.enableLights(false);
         nm.createNotificationChannel(ch);
+        publishShortcut("--");
     }
 
     @Override
@@ -230,6 +234,7 @@ public class TempService extends Service {
             stLat = s.lat;
             stLon = s.lon;
             lastBig = big.toString();
+            publishShortcut(lastTempText);
             show(lastTempText, title, text);
         } catch (Exception e) {
             lastBig = null;
@@ -287,8 +292,19 @@ public class TempService extends Service {
         if (map != null) b.addAction(new Notification.Action.Builder((Icon) null, "Mapa", map).build());
         b.addAction(new Notification.Action.Builder((Icon) null, "Ajustes", settings).build());
         if (text != null) b.setContentText(text);
-        // Al desplegar la notificación: todos los datos de la estación.
-        if (lastBig != null && text != null && text.equals(lastText)) {
+        boolean details = lastBig != null && text != null && text.equals(lastText);
+        if (asConversation()) {
+            // Disfrazada de conversación: Android pone las conversaciones por encima del resto.
+            Person temp = tempPerson(iconText);
+            String msg = title + "\n" + (details ? lastBig : (text != null ? text : ""));
+            Notification.MessagingStyle ms = new Notification.MessagingStyle(
+                    new Person.Builder().setName("Yo").setKey("me").build());
+            ms.addMessage(new Notification.MessagingStyle.Message(msg.trim(), System.currentTimeMillis(), temp));
+            b.setStyle(ms)
+                    .setShortcutId(SHORTCUT_ID)
+                    .setCategory(Notification.CATEGORY_MESSAGE);
+        } else if (details) {
+            // Al desplegar la notificación: todos los datos de la estación.
             b.setStyle(new Notification.BigTextStyle().bigText(lastBig));
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -298,6 +314,57 @@ public class TempService extends Service {
     }
 
     /** Dibuja la temperatura como icono para que se vea directamente en la barra de estado. */
+    static final String SHORTCUT_ID = "temp_conv";
+
+    private boolean asConversation() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("as_conversation", true);
+    }
+
+    /** "Contacto" Temperatura: avatar redondo del color de la temperatura con los grados dentro. */
+    private Person tempPerson(String iconText) {
+        return new Person.Builder()
+                .setName("Temperatura")
+                .setKey("temperatura")
+                .setImportant(true)
+                .setIcon(Icon.createWithBitmap(avatar(iconText, tempColor(lastTempValue))))
+                .build();
+    }
+
+    /** Las conversaciones necesitan un acceso directo de larga duración asociado a una persona. */
+    private void publishShortcut(String iconText) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        try {
+            ShortcutInfo si = new ShortcutInfo.Builder(this, SHORTCUT_ID)
+                    .setShortLabel("Temperatura")
+                    .setLongLived(true)
+                    .setPerson(tempPerson(iconText))
+                    .setIcon(Icon.createWithBitmap(avatar(iconText, tempColor(lastTempValue))))
+                    .setIntent(new Intent(Intent.ACTION_VIEW, null, this, MainActivity.class))
+                    .build();
+            getSystemService(ShortcutManager.class).pushDynamicShortcut(si);
+        } catch (Exception ignored) {}
+    }
+
+    private static Bitmap avatar(String s, int color) {
+        int size = 128;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(color);
+        c.drawCircle(size / 2f, size / 2f, size / 2f, bg);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(size * 0.5f);
+        float w = p.measureText(s);
+        if (w > size * 0.8f) p.setTextSize(p.getTextSize() * size * 0.8f / w);
+        Paint.FontMetrics fm = p.getFontMetrics();
+        c.drawText(s, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, p);
+        return bmp;
+    }
+
     /** Color de fondo según la temperatura: azul si hace frío, verde templado, naranja/rojo si hace calor. */
     private static int tempColor(double t) {
         if (Double.isNaN(t)) return 0xFF455A64;

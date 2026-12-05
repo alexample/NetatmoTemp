@@ -12,6 +12,7 @@ import android.text.method.LinkMovementMethod;
 import android.text.Html;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -25,6 +26,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval;
+    private CheckBox asConversation;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,6 +56,11 @@ public class MainActivity extends Activity {
         interval = field(root, "Intervalo de actualización (minutos, mín. 5)",
                 String.valueOf(p.getInt("interval_min", 10)), false);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        asConversation = new CheckBox(this);
+        asConversation.setText("Mostrar como conversación (por encima de WhatsApp y demás)");
+        asConversation.setChecked(p.getBoolean("as_conversation", true));
+        root.addView(asConversation);
 
         Button start = new Button(this);
         start.setText("Guardar e iniciar");
@@ -107,6 +114,7 @@ public class MainActivity extends Activity {
                 .putString("client_secret", clientSecret.getText().toString().trim())
                 .putString("refresh_token", rt)
                 .putInt("interval_min", min)
+                .putBoolean("as_conversation", asConversation.isChecked())
                 .apply();
     }
 
