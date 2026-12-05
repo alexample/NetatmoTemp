@@ -31,6 +31,7 @@ public class NetatmoClient {
         public float distanceM;
         public String city;
         public String street;
+        public double lat, lon;
         public long timestamp;
     }
 
@@ -109,6 +110,8 @@ public class NetatmoClient {
                     best.distanceM = dist[0];
                     best.city = place.optString("city", "");
                     best.street = place.optString("street", "");
+                    best.lat = sLat;
+                    best.lon = sLon;
                     best.timestamp = ts;
                 }
             }

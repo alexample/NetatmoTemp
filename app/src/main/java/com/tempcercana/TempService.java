@@ -19,6 +19,7 @@ import android.graphics.drawable.Icon;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -47,6 +48,7 @@ public class TempService extends Service {
     private volatile String lastIcon = "--";
     private volatile String lastTitle = "Buscando estación…";
     private volatile String lastText = null;
+    private volatile double stLat = Double.NaN, stLon = Double.NaN;
     private boolean running = false;
 
     private final LocationListener listener = loc -> lastLocation = loc;
@@ -205,6 +207,8 @@ public class TempService extends Service {
                     : String.format(Locale.getDefault(), "%.1f km", s.distanceM / 1000f);
             String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(s.timestamp * 1000));
             String text = "Estación a " + dist + (place.isEmpty() ? "" : " · " + place) + " · " + time;
+            stLat = s.lat;
+            stLon = s.lon;
             show(lastTempText, title, text);
         } catch (Exception e) {
             show(lastTempText, "Error al actualizar", e.getMessage());
@@ -220,8 +224,24 @@ public class TempService extends Service {
     }
 
     private Notification build(String iconText, String title, String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 0,
+        PendingIntent settings = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = settings;
+        PendingIntent map = null;
+        if (!Double.isNaN(stLat)) {
+            String lat = String.format(Locale.US, "%.5f", stLat);
+            String lon = String.format(Locale.US, "%.5f", stLon);
+            // Mapa meteorológico de Netatmo centrado en la estación.
+            Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://weathermap.netatmo.com/?zoom=15&lat=" + lat + "&lng=" + lon));
+            open = PendingIntent.getActivity(this, 3, web,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            // Ubicación exacta de la estación en la app de mapas.
+            Intent geo = new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "geo:" + lat + "," + lon + "?q=" + lat + "," + lon + "(Estación Netatmo)"));
+            map = PendingIntent.getActivity(this, 4, geo,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        }
         PendingIntent refresh = PendingIntent.getService(this, 1,
                 new Intent(this, TempService.class).setAction(ACTION_REFRESH),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -238,6 +258,8 @@ public class TempService extends Service {
                 .setContentIntent(open)
                 .setDeleteIntent(repost) // si se descarta, se vuelve a mostrar
                 .addAction(new Notification.Action.Builder((Icon) null, "Actualizar", refresh).build());
+        if (map != null) b.addAction(new Notification.Action.Builder((Icon) null, "Mapa", map).build());
+        b.addAction(new Notification.Action.Builder((Icon) null, "Ajustes", settings).build());
         if (text != null) b.setContentText(text);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
