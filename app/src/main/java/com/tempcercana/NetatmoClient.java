@@ -28,6 +28,10 @@ public class NetatmoClient {
 
     public static class Station {
         public double temp;
+        public double humidity = Double.NaN;
+        public int altitude = Integer.MIN_VALUE;
+        public String country = "";
+        public String id = "";
         public float distanceM;
         public String city;
         public String street;
@@ -88,9 +92,10 @@ public class NetatmoClient {
                 JSONArray types = m.optJSONArray("type");
                 JSONObject res = m.optJSONObject("res");
                 if (types == null || res == null) continue;
-                int idx = -1;
+                int idx = -1, hIdx = -1;
                 for (int t = 0; t < types.length(); t++) {
-                    if ("temperature".equals(types.optString(t))) { idx = t; break; }
+                    if ("temperature".equals(types.optString(t))) idx = t;
+                    else if ("humidity".equals(types.optString(t))) hIdx = t;
                 }
                 if (idx < 0) continue;
 
@@ -110,6 +115,10 @@ public class NetatmoClient {
                     best.distanceM = dist[0];
                     best.city = place.optString("city", "");
                     best.street = place.optString("street", "");
+                    if (hIdx >= 0 && vals.length() > hIdx && !vals.isNull(hIdx)) best.humidity = vals.optDouble(hIdx);
+                    if (place.has("altitude")) best.altitude = place.optInt("altitude");
+                    best.country = place.optString("country", "");
+                    best.id = st.optString("_id", "");
                     best.lat = sLat;
                     best.lon = sLon;
                     best.timestamp = ts;

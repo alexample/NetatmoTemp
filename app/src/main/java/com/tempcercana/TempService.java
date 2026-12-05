@@ -48,6 +48,7 @@ public class TempService extends Service {
     private volatile String lastIcon = "--";
     private volatile String lastTitle = "Buscando estación…";
     private volatile String lastText = null;
+    private volatile String lastBig = null;
     private volatile double stLat = Double.NaN, stLon = Double.NaN;
     private boolean running = false;
 
@@ -200,17 +201,30 @@ public class TempService extends Service {
                 return;
             }
             lastTempText = String.format(Locale.getDefault(), "%.0f°", s.temp);
-            String title = String.format(Locale.getDefault(), "%.1f °C", s.temp);
+            String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
+                    + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
             String place = !s.street.isEmpty() ? s.street : s.city;
+            StringBuilder addr = new StringBuilder(s.street);
+            if (!s.city.isEmpty()) addr.append(addr.length() > 0 ? ", " : "").append(s.city);
+            if (!s.country.isEmpty()) addr.append(" (").append(s.country).append(")");
             String dist = s.distanceM < 1000
                     ? String.format(Locale.getDefault(), "%.0f m", s.distanceM)
                     : String.format(Locale.getDefault(), "%.1f km", s.distanceM / 1000f);
             String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(s.timestamp * 1000));
             String text = "Estación a " + dist + (place.isEmpty() ? "" : " · " + place) + " · " + time;
+            StringBuilder big = new StringBuilder();
+            big.append("Ubicación: ").append(addr.length() > 0 ? addr : "desconocida").append('\n');
+            big.append("Distancia: ").append(dist);
+            if (s.altitude != Integer.MIN_VALUE) big.append(" · Altitud: ").append(s.altitude).append(" m");
+            big.append('\n').append("Dato de las ").append(time);
+            big.append('\n').append(String.format(Locale.US, "Coordenadas: %.4f, %.4f", s.lat, s.lon));
+            if (!s.id.isEmpty()) big.append('\n').append("ID estación: ").append(s.id);
             stLat = s.lat;
             stLon = s.lon;
+            lastBig = big.toString();
             show(lastTempText, title, text);
         } catch (Exception e) {
+            lastBig = null;
             show(lastTempText, "Error al actualizar", e.getMessage());
         }
     }
@@ -261,6 +275,10 @@ public class TempService extends Service {
         if (map != null) b.addAction(new Notification.Action.Builder((Icon) null, "Mapa", map).build());
         b.addAction(new Notification.Action.Builder((Icon) null, "Ajustes", settings).build());
         if (text != null) b.setContentText(text);
+        // Al desplegar la notificación: todos los datos de la estación.
+        if (lastBig != null && text != null && text.equals(lastText)) {
+            b.setStyle(new Notification.BigTextStyle().bigText(lastBig));
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
