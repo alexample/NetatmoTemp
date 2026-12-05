@@ -32,7 +32,7 @@ import java.util.List;
 /** Pantalla de configuración: credenciales de Netatmo, intervalo y arranque/parada. */
 public class MainActivity extends Activity {
 
-    private EditText clientId, clientSecret, refreshToken, interval;
+    private EditText clientId, clientSecret, refreshToken, interval, report;
     private CheckBox asConversation;
     private String shownRefresh = "";
 
@@ -65,6 +65,10 @@ public class MainActivity extends Activity {
         interval = field(root, "Intervalo de actualización (minutos, mín. 5)",
                 String.valueOf(p.getInt("interval_min", 10)), false);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
+                String.valueOf(p.getInt("report_min", 60)), false);
+        report.setInputType(InputType.TYPE_CLASS_NUMBER);
 
         asConversation = new CheckBox(this);
         asConversation.setText("Mostrar como conversación (por encima de WhatsApp y demás)");
@@ -153,6 +157,7 @@ public class MainActivity extends Activity {
                 for (String k : STR_KEYS) j.put(k, p.getString(k, ""));
                 j.put("expires_at", p.getLong("expires_at", 0));
                 j.put("interval_min", p.getInt("interval_min", 10));
+                j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -170,6 +175,7 @@ public class MainActivity extends Activity {
                 for (String k : STR_KEYS) if (j.has(k)) e.putString(k, j.optString(k));
                 if (j.has("expires_at")) e.putLong("expires_at", j.optLong("expires_at"));
                 if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
+                if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 e.commit();
                 Toast.makeText(this, "Configuración importada. Pulsa «Guardar e iniciar»", Toast.LENGTH_LONG).show();
@@ -190,12 +196,16 @@ public class MainActivity extends Activity {
         } else {
             e.remove("access_token").remove("expires_at"); // credenciales nuevas: forzar renovación
         }
+        int rep = 0;
+        try { rep = Integer.parseInt(report.getText().toString().trim()); } catch (Exception ignored) {}
+        if (rep > 0) rep = Math.max(5, rep);
         int min = 10;
         try { min = Math.max(5, Integer.parseInt(interval.getText().toString().trim())); } catch (Exception ignored) {}
         e.putString("client_id", clientId.getText().toString().trim())
                 .putString("client_secret", clientSecret.getText().toString().trim())
                 .putString("refresh_token", rt)
                 .putInt("interval_min", min)
+                .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .apply();
     }

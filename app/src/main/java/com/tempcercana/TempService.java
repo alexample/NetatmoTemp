@@ -87,6 +87,9 @@ public class TempService extends Service {
         ch.enableVibration(false);
         ch.enableLights(false);
         nm.createNotificationChannel(ch);
+        // Canal aparte para el parte periódico: notificación normal (suena según tus ajustes del sistema).
+        nm.createNotificationChannel(new NotificationChannel(REPORT_CHANNEL, "Parte meteorológico",
+                NotificationManager.IMPORTANCE_DEFAULT));
         publishShortcut("--");
     }
 
@@ -242,6 +245,7 @@ public class TempService extends Service {
             lastBig = big.toString();
             publishShortcut(lastTempText);
             show(lastTempText, title, text);
+            maybeReport(s, addr.toString(), dist, time);
         } catch (Exception e) {
             lastBig = null;
             show(lastTempText, "Error al actualizar", e.getMessage());
@@ -348,6 +352,68 @@ public class TempService extends Service {
         cachedStreetKey = key;
         cachedStreet = street;
         return street;
+    }
+
+    static final String REPORT_CHANNEL = "report";
+    static final int REPORT_ID = 2;
+
+    /** Envía el parte con todos los datos si toca según el intervalo configurado. */
+    private void maybeReport(NetatmoClient.Station s, String addr, String dist, String time) {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        int every = p.getInt("report_min", 60);
+        if (every <= 0) return;
+        long now = System.currentTimeMillis();
+        // Margen de 1 min para que no se salte un parte por pocos segundos de diferencia.
+        if (now - p.getLong("last_report", 0) < every * 60_000L - 60_000L) return;
+        p.edit().putLong("last_report", now).apply();
+
+        Locale l = Locale.getDefault();
+        StringBuilder b = new StringBuilder();
+        b.append(String.format(l, "🌡 Temperatura: %.1f °C", s.temp));
+        if (!Double.isNaN(s.humidity)) b.append(String.format(l, "\n💧 Humedad: %.0f %%", s.humidity));
+        if (!Double.isNaN(s.pressure)) b.append(String.format(l, "\n⏲ Presión: %.1f hPa", s.pressure));
+        if (!Double.isNaN(s.rain60) || !Double.isNaN(s.rain24) || !Double.isNaN(s.rainLive)) {
+            b.append("\n🌧 Lluvia:");
+            if (!Double.isNaN(s.rainLive)) b.append(String.format(l, " ahora %.1f mm", s.rainLive));
+            if (!Double.isNaN(s.rain60)) b.append(String.format(l, " · 1 h %.1f mm", s.rain60));
+            if (!Double.isNaN(s.rain24)) b.append(String.format(l, " · 24 h %.1f mm", s.rain24));
+        }
+        if (!Double.isNaN(s.windStrength)) {
+            b.append(String.format(l, "\n💨 Viento: %.0f km/h", s.windStrength));
+            if (!Double.isNaN(s.windAngle)) b.append(" ").append(compass(s.windAngle));
+            if (!Double.isNaN(s.gustStrength)) {
+                b.append(String.format(l, " · ráfagas %.0f km/h", s.gustStrength));
+                if (!Double.isNaN(s.gustAngle)) b.append(" ").append(compass(s.gustAngle));
+            }
+        }
+        b.append("\n📍 ").append(addr.isEmpty() ? "Estación" : addr).append(" · a ").append(dist);
+        if (s.altitude != Integer.MIN_VALUE) b.append(" · ").append(s.altitude).append(" m alt.");
+        b.append("\n🕒 Dato de las ").append(time);
+
+        String summary = String.format(l, "%.1f °C", s.temp)
+                + (Double.isNaN(s.humidity) ? "" : String.format(l, " · %.0f %%", s.humidity))
+                + (Double.isNaN(s.pressure) ? "" : String.format(l, " · %.0f hPa", s.pressure))
+                + (Double.isNaN(s.windStrength) ? "" : String.format(l, " · %.0f km/h", s.windStrength));
+
+        PendingIntent open = PendingIntent.getActivity(this, 5,
+                new Intent(Intent.ACTION_VIEW, Uri.parse(String.format(Locale.US,
+                        "https://weathermap.netatmo.com/?zoom=15&lat=%.5f&lng=%.5f", s.lat, s.lon))),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, REPORT_CHANNEL)
+                .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
+                .setContentTitle("Parte meteorológico")
+                .setContentText(summary)
+                .setStyle(new Notification.BigTextStyle().bigText(b.toString()))
+                .setShowWhen(true)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build();
+        main.post(() -> getSystemService(NotificationManager.class).notify(REPORT_ID, n));
+    }
+
+    private static String compass(double deg) {
+        String[] d = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+        return d[(int) Math.round(((deg % 360) + 360) % 360 / 45.0) % 8];
     }
 
     static final String SHORTCUT_ID = "temp_conv";

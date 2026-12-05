@@ -37,6 +37,15 @@ public class NetatmoClient {
         public String street;
         public double lat, lon;
         public long timestamp;
+        // Datos adicionales, solo si la estación tiene esos módulos (NaN si no).
+        public double pressure = Double.NaN;      // hPa
+        public double rain60 = Double.NaN;        // mm en la última hora
+        public double rain24 = Double.NaN;        // mm en 24 h
+        public double rainLive = Double.NaN;      // mm (lluvia actual)
+        public double windStrength = Double.NaN;  // km/h
+        public double windAngle = Double.NaN;     // grados
+        public double gustStrength = Double.NaN;  // km/h
+        public double gustAngle = Double.NaN;     // grados
     }
 
     public static class ApiException extends Exception {
@@ -85,6 +94,7 @@ public class NetatmoClient {
             if (loc == null || loc.length() < 2) continue;
             double sLon = loc.optDouble(0), sLat = loc.optDouble(1);
 
+            boolean chosenHere = false;
             Iterator<String> keys = measures.keys();
             while (keys.hasNext()) {
                 JSONObject m = measures.optJSONObject(keys.next());
@@ -122,10 +132,47 @@ public class NetatmoClient {
                     best.lat = sLat;
                     best.lon = sLon;
                     best.timestamp = ts;
+                    chosenHere = true;
                 }
             }
+            if (chosenHere) fillExtras(best, measures);
         }
         return best;
+    }
+
+    /** Presión, lluvia y viento de los demás módulos de la estación, si los tiene. */
+    private static void fillExtras(Station b, JSONObject measures) {
+        Iterator<String> keys = measures.keys();
+        while (keys.hasNext()) {
+            JSONObject m = measures.optJSONObject(keys.next());
+            if (m == null) continue;
+            if (m.has("rain_60min") || m.has("rain_24h") || m.has("rain_live")) {
+                b.rain60 = m.optDouble("rain_60min", Double.NaN);
+                b.rain24 = m.optDouble("rain_24h", Double.NaN);
+                b.rainLive = m.optDouble("rain_live", Double.NaN);
+            }
+            if (m.has("wind_strength")) {
+                b.windStrength = m.optDouble("wind_strength", Double.NaN);
+                b.windAngle = m.optDouble("wind_angle", Double.NaN);
+                b.gustStrength = m.optDouble("gust_strength", Double.NaN);
+                b.gustAngle = m.optDouble("gust_angle", Double.NaN);
+            }
+            JSONArray types = m.optJSONArray("type");
+            JSONObject res = m.optJSONObject("res");
+            if (types == null || res == null) continue;
+            int pIdx = -1;
+            for (int t = 0; t < types.length(); t++) {
+                if ("pressure".equals(types.optString(t))) pIdx = t;
+            }
+            if (pIdx < 0) continue;
+            long ts = 0;
+            Iterator<String> tsKeys = res.keys();
+            while (tsKeys.hasNext()) {
+                try { ts = Math.max(ts, Long.parseLong(tsKeys.next())); } catch (NumberFormatException ignored) {}
+            }
+            JSONArray vals = res.optJSONArray(String.valueOf(ts));
+            if (vals != null && vals.length() > pIdx && !vals.isNull(pIdx)) b.pressure = vals.optDouble(pIdx);
+        }
     }
 
     /** Devuelve un access token válido, renovándolo con el refresh token si hace falta. */
