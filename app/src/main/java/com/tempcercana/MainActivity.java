@@ -11,7 +11,9 @@ import android.text.InputType;
 import android.text.method.LinkMovementMethod;
 import android.text.Html;
 import android.view.View;
+import android.provider.Settings;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -24,7 +26,9 @@ import java.util.List;
 /** Pantalla de configuración: credenciales de Netatmo, intervalo y arranque/parada. */
 public class MainActivity extends Activity {
 
-    private EditText clientId, clientSecret, refreshToken, interval;
+    private EditText clientId, clientSecret, refreshToken, interval, cleanHours;
+    private CheckBox cleanEnabled;
+    private TextView cleanStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,6 +73,37 @@ public class MainActivity extends Activity {
         });
         root.addView(stop);
 
+        // --- Limpieza de notificaciones antiguas ---
+        TextView sec = new TextView(this);
+        sec.setPadding(0, pad * 2, 0, 0);
+        sec.setText(Html.fromHtml("<b>Limpieza de notificaciones</b>", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(sec);
+
+        cleanEnabled = new CheckBox(this);
+        cleanEnabled.setText("Cerrar automáticamente las notificaciones antiguas de otras apps");
+        cleanEnabled.setChecked(p.getBoolean("clean_enabled", false));
+        root.addView(cleanEnabled);
+
+        cleanHours = field(root, "Antigüedad máxima (horas)", String.valueOf(p.getInt("clean_hours", 2)), false);
+        cleanHours.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        cleanStatus = new TextView(this);
+        root.addView(cleanStatus);
+
+        Button access = new Button(this);
+        access.setText("Dar acceso a notificaciones");
+        access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        root.addView(access);
+
+        Button saveClean = new Button(this);
+        saveClean.setText("Guardar limpieza");
+        saveClean.setOnClickListener(v -> {
+            save();
+            Toast.makeText(this, hasListenerAccess() ? "Guardado"
+                    : "Guardado. Falta dar acceso a notificaciones", Toast.LENGTH_LONG).show();
+        });
+        root.addView(saveClean);
+
         TextView note = new TextView(this);
         note.setPadding(0, pad, 0, 0);
         note.setText("Consejo: desactiva la optimización de batería para esta app para que siga "
@@ -103,11 +138,28 @@ public class MainActivity extends Activity {
         }
         int min = 10;
         try { min = Math.max(5, Integer.parseInt(interval.getText().toString().trim())); } catch (Exception ignored) {}
+        int hours = 2;
+        try { hours = Math.max(1, Integer.parseInt(cleanHours.getText().toString().trim())); } catch (Exception ignored) {}
         e.putString("client_id", clientId.getText().toString().trim())
                 .putString("client_secret", clientSecret.getText().toString().trim())
                 .putString("refresh_token", rt)
                 .putInt("interval_min", min)
+                .putBoolean("clean_enabled", cleanEnabled.isChecked())
+                .putInt("clean_hours", hours)
                 .apply();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        cleanStatus.setText(hasListenerAccess()
+                ? "✓ Acceso a notificaciones concedido"
+                : "✗ Sin acceso a notificaciones: pulsa el botón y activa «Temp. Netatmo»");
+    }
+
+    private boolean hasListenerAccess() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName());
     }
 
     private void requestAndStart() {
