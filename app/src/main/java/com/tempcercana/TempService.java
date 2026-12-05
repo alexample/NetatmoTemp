@@ -212,7 +212,7 @@ public class TempService extends Service {
                 return;
             }
             lastTempValue = s.temp;
-            lastTempText = String.format(Locale.getDefault(), "%.0f°", s.temp);
+            lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
             String place = !s.street.isEmpty() ? s.street : s.city;
