@@ -563,9 +563,10 @@ public class TempService extends Service {
         p.setColor(Color.WHITE);
         p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(size * 0.5f);
+        p.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        p.setTextSize(size * 0.62f);
         float w = p.measureText(s);
-        if (w > size * 0.8f) p.setTextSize(p.getTextSize() * size * 0.8f / w);
+        if (w > size * 0.9f) p.setTextSize(p.getTextSize() * size * 0.9f / w);
         Paint.FontMetrics fm = p.getFontMetrics();
         c.drawText(s, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, p);
         return bmp;
@@ -593,32 +594,38 @@ public class TempService extends Service {
         if (t.equals("--")) t = "-";
         int sep = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
         String big = sep > 0 ? t.substring(0, sep) : t;
-        String small = (sep > 0 ? t.substring(sep) : "") + "°";
+        String dec = sep > 0 ? t.substring(sep) : "";
+        String deg = "°";
 
         Paint pb = new Paint(Paint.ANTI_ALIAS_FLAG);
         pb.setColor(Color.WHITE);
         pb.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        pb.setLetterSpacing(-0.04f);
+        pb.setLetterSpacing(-0.06f);
         Paint ps = new Paint(pb);
-        final float ratio = 0.62f;
+        final float ratio = 0.52f;
 
-        // Tamaño para que los dígitos ocupen toda la altura; si no caben a lo ancho, se reduce.
+        // Los decimales van abajo y el ° encima de ellos (apilados), para que ocupen menos ancho
+        // y la parte entera pueda ser más grande.
         float ts = size / 0.72f;
-        pb.setTextSize(ts);
-        ps.setTextSize(ts * ratio);
-        float w = pb.measureText(big) + ps.measureText(small);
-        if (w > size) {
-            ts *= size / w;
+        float w = 0;
+        for (int pass = 0; pass < 2; pass++) {
             pb.setTextSize(ts);
             ps.setTextSize(ts * ratio);
-            w = pb.measureText(big) + ps.measureText(small);
+            w = pb.measureText(big) + Math.max(ps.measureText(dec), ps.measureText(deg));
+            if (w <= size) break;
+            ts *= size / w;
         }
         Rect r = new Rect();
         pb.getTextBounds(big, 0, big.length(), r);
         float y = size / 2f - r.exactCenterY();
-        float x = (size - w) / 2f;
+        float x = Math.max(0, (size - w) / 2f);
         c.drawText(big, x, y, pb);
-        if (!small.isEmpty()) c.drawText(small, x + pb.measureText(big), y, ps);
+        float xs = x + pb.measureText(big);
+        if (!dec.isEmpty()) c.drawText(dec, xs, y, ps);
+        Rect rd = new Rect();
+        ps.getTextBounds(deg, 0, 1, rd);
+        float degX = xs + Math.max(ps.measureText(dec), ps.measureText(deg)) - ps.measureText(deg);
+        c.drawText(deg, degX, y + r.top - rd.top, ps); // ° arriba a la derecha, a la altura de los números
         return bmp;
     }
 
