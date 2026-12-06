@@ -364,6 +364,7 @@ public class TempService extends Service {
                     : String.format(Locale.getDefault(), "%.1f km", s.distanceM / 1000f);
             String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(s.timestamp * 1000));
             lcdTime = time;
+            lcdDataTs = s.timestamp;
             String text = (place.isEmpty() ? "Estación" : place) + " · a " + dist + " · " + time;
             StringBuilder big = new StringBuilder();
             big.append("Ubicación: ").append(addr.length() > 0 ? addr : "desconocida").append('\n');
@@ -478,10 +479,11 @@ public class TempService extends Service {
             if (!Double.isNaN(lcdPressure)) frames.add(new String[]{"PRESION HPA", String.format(l, "%.0f", lcdPressure), ""});
             else if (!Double.isNaN(lcdWind)) frames.add(new String[]{"VIENTO " + lcdWindDir, String.format(l, "%.0f KM/H", lcdWind), ""});
             if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
+            double battery = freshnessLevel();
             for (String[] f : frames) {
                 RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
-                Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, lcdHumidity, lcdDistance)
-                        : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, lcdHumidity, lcdDistance,
+                Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, battery, lcdDistance)
+                        : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, battery, lcdDistance,
                         env && !f[2].isEmpty());
                 fr.setImageViewBitmap(R.id.lcd, bmp);
                 rv.addView(R.id.flipper, fr);
@@ -715,6 +717,17 @@ public class TempService extends Service {
     private volatile float lcdDistance = Float.NaN;
     private volatile double lcdPressure = Double.NaN, lcdWind = Double.NaN;
     private volatile String lcdWindDir = "", lcdTime = "";
+    private volatile long lcdDataTs = 0;
+
+    /**
+     * Nivel de la "batería": lo reciente que es el dato de la estación. Llena si se midió hace
+     * 10 min o menos; vacía si tiene 60 min o más; en medio, proporcional.
+     */
+    private double freshnessLevel() {
+        if (lcdDataTs == 0) return Double.NaN;
+        double ageMin = (System.currentTimeMillis() / 1000.0 - lcdDataTs) / 60.0;
+        return Math.max(0, Math.min(100, (60 - ageMin) / 50.0 * 100));
+    }
 
     private boolean retroLcd() {
         return getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("retro_lcd", true);
@@ -834,7 +847,7 @@ public class TempService extends Service {
         }
     }
 
-    /** Cobertura (cercanía de la estación) y batería (humedad), comunes a todas las pantallas. */
+    /** Cobertura (cercanía de la estación) y batería (lo reciente del dato, 0-100), comunes a todas las pantallas. */
     private static void lcdBase(float[] ink, double humidity, float distance, boolean envelope) {
         int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
                 : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
