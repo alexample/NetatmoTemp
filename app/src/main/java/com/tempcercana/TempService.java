@@ -1,6 +1,7 @@
 package com.tempcercana;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -31,6 +32,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 
 import java.text.DateFormat;
 import java.util.Date;
@@ -62,25 +65,29 @@ public class TempService extends Service {
 
     private final LocationListener listener = loc -> lastLocation = loc;
 
-    // --- Reintentos tras un error: 30 s, 1 min, 2 min, 4 min… hasta el intervalo normal ---
+    // --- Programación con AlarmManager: sigue funcionando con el móvil en reposo (Doze) ---
+    // Tras un error se reintenta a los 30 s, 1 min, 2 min, 4 min… hasta el intervalo normal.
+    static final String ACTION_TICK = "com.tempcercana.TICK";
     private static final long RETRY_FIRST_MS = 30_000L;
     private long retryDelay = RETRY_FIRST_MS;
     private volatile String goodTitle = null, goodText = null;
-    private final Runnable retry = () -> worker.post(this::update);
 
-    private void onSuccess() {
-        main.post(() -> {
-            main.removeCallbacks(retry);
-            retryDelay = RETRY_FIRST_MS;
-        });
+    private PendingIntent tickIntent() {
+        return PendingIntent.getService(this, 6, new Intent(this, TempService.class).setAction(ACTION_TICK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private void scheduleRetry() {
-        main.post(() -> {
-            main.removeCallbacks(retry);
-            main.postDelayed(retry, retryDelay);
-            retryDelay = Math.min(retryDelay * 2, intervalMs());
-        });
+    private void scheduleNext(long delayMs) {
+        AlarmManager am = getSystemService(AlarmManager.class);
+        am.cancel(tickIntent());
+        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + delayMs, tickIntent());
+    }
+
+    private long nextRetry() {
+        long d = retryDelay;
+        retryDelay = Math.min(retryDelay * 2, intervalMs());
+        return d;
     }
 
     /** Errores de credenciales: reintentar enseguida no sirve, hay que corregirlas. */
@@ -88,13 +95,6 @@ public class TempService extends Service {
         String m = String.valueOf(e.getMessage());
         return m.contains("invalid_grant") || m.contains("invalid_client") || m.contains("Faltan credenciales");
     }
-
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            worker.post(TempService.this::update);
-            main.postDelayed(this, intervalMs());
-        }
-    };
 
     @Override
     public void onCreate() {
@@ -135,15 +135,14 @@ public class TempService extends Service {
         if (running && ACTION_REPOST.equals(action)) {
             return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
         }
-        if (running && ACTION_REFRESH.equals(action)) {
+        if (running && (ACTION_REFRESH.equals(action) || ACTION_TICK.equals(action))) {
             worker.post(this::update);
             return START_STICKY;
         }
         running = true;
 
         startLocationUpdates();
-        main.removeCallbacks(tick);
-        main.post(tick);
+        worker.post(this::update); // la propia actualización programa la siguiente
         return START_STICKY;
     }
 
@@ -233,18 +232,33 @@ public class TempService extends Service {
         return best;
     }
 
+    /** Actualiza y programa la siguiente ejecución, con el móvil despierto mientras dura. */
     private void update() {
+        PowerManager.WakeLock wl = getSystemService(PowerManager.class)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "netatmotemp:update");
+        wl.acquire(90_000L);
+        long next = intervalMs();
+        try {
+            next = doUpdate();
+        } catch (Throwable ignored) {
+        } finally {
+            scheduleNext(next);
+            if (wl.isHeld()) wl.release();
+        }
+    }
+
+    /** Devuelve cuánto esperar hasta la próxima actualización. */
+    private long doUpdate() {
         try {
             Location loc = bestLocation();
             if (loc == null) {
                 show(lastTempText, "Esperando ubicación…", null);
-                scheduleRetry();
-                return;
+                return nextRetry();
             }
             NetatmoClient.Station s = NetatmoClient.nearest(this, loc.getLatitude(), loc.getLongitude());
             if (s == null) {
                 show("--", "No hay estaciones Netatmo cerca", null);
-                return;
+                return intervalMs();
             }
             lastTempValue = s.temp;
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
@@ -265,7 +279,10 @@ public class TempService extends Service {
             big.append("Ubicación: ").append(addr.length() > 0 ? addr : "desconocida").append('\n');
             big.append("Distancia: ").append(dist);
             if (s.altitude != Integer.MIN_VALUE) big.append(" · Altitud: ").append(s.altitude).append(" m");
-            big.append('\n').append("Dato de las ").append(time);
+            String checked = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
+            big.append('\n').append("Dato de la estación: ").append(time).append(" · Comprobado: ").append(checked);
+            long ageMin = (System.currentTimeMillis() / 1000 - s.timestamp) / 60;
+            if (ageMin >= 30) big.append(" (la estación lleva ").append(ageMin).append(" min sin enviar datos)");
             big.append('\n').append(String.format(Locale.US, "Coordenadas: %.4f, %.4f", s.lat, s.lon));
             if (!s.id.isEmpty()) big.append('\n').append("ID estación: ").append(s.id);
             stLat = s.lat;
@@ -275,13 +292,14 @@ public class TempService extends Service {
             show(lastTempText, title, text);
             goodTitle = title;
             goodText = text;
-            onSuccess();
+            retryDelay = RETRY_FIRST_MS;
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
+            return intervalMs();
         } catch (Exception e) {
             if (isAuthError(e)) {
                 lastBig = null;
                 show(lastTempText, "Error de credenciales", e.getMessage() + " · genera un refresh token nuevo");
-                return; // se volverá a intentar en la siguiente actualización normal
+                return intervalMs(); // reintentar enseguida no sirve
             }
             if (goodTitle != null) {
                 // Mantener el último dato bueno mientras se reintenta.
@@ -290,7 +308,7 @@ public class TempService extends Service {
                 lastBig = null;
                 show(lastTempText, "Error al actualizar · reintentando…", e.getMessage());
             }
-            scheduleRetry();
+            return nextRetry();
         }
     }
 
@@ -606,8 +624,7 @@ public class TempService extends Service {
 
     @Override
     public void onDestroy() {
-        main.removeCallbacks(tick);
-        main.removeCallbacks(retry);
+        try { getSystemService(AlarmManager.class).cancel(tickIntent()); } catch (Exception ignored) {}
         try { lm.removeUpdates(listener); } catch (Exception ignored) {}
         workerThread.quitSafely();
         super.onDestroy();
