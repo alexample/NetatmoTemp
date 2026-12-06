@@ -39,6 +39,7 @@ import android.os.SystemClock;
 
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
@@ -345,6 +346,10 @@ public class TempService extends Service {
             lastTempValue = s.temp;
             lcdHumidity = s.humidity;
             lcdDistance = s.distanceM;
+            lcdPressure = s.pressure;
+            lcdWind = s.windStrength;
+            lcdWindDir = Double.isNaN(s.windAngle) ? "" : compass(s.windAngle);
+            lcdTime = time;
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
@@ -461,7 +466,20 @@ public class TempService extends Service {
             SharedPreferences pr = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
             boolean env = pr.getInt("report_min", 60) > 0
                     && System.currentTimeMillis() - pr.getLong("last_report", 0) < 30 * 60_000L;
-            rv.setImageViewBitmap(R.id.lcd, lcdBitmap(lcdStreet, lastTempValue, lcdHumidity, lcdDistance, env));
+            // Pantallas que se alternan cada 3 s: temperatura, humedad, presión o viento, y hora del dato.
+            Locale l = Locale.getDefault();
+            List<String[]> frames = new ArrayList<>();
+            frames.add(new String[]{lcdStreet, String.format(l, "%.1f°", lastTempValue), "1"});
+            if (!Double.isNaN(lcdHumidity)) frames.add(new String[]{"HUMEDAD", String.format(l, "%.0f%%", lcdHumidity), ""});
+            if (!Double.isNaN(lcdPressure)) frames.add(new String[]{"PRESION HPA", String.format(l, "%.0f", lcdPressure), ""});
+            else if (!Double.isNaN(lcdWind)) frames.add(new String[]{"VIENTO " + lcdWindDir, String.format(l, "%.0f KM/H", lcdWind), ""});
+            if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
+            for (String[] f : frames) {
+                RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
+                fr.setImageViewBitmap(R.id.lcd, lcdBitmap(f[0], f[1], lcdHumidity, lcdDistance,
+                        env && !f[2].isEmpty()));
+                rv.addView(R.id.flipper, fr);
+            }
             b.setStyle(new Notification.DecoratedCustomViewStyle());
             b.setCustomBigContentView(rv);
         } else if (asConversation()) {
@@ -673,6 +691,8 @@ public class TempService extends Service {
     private volatile String lcdStreet = "";
     private volatile double lcdHumidity = Double.NaN;
     private volatile float lcdDistance = Float.NaN;
+    private volatile double lcdPressure = Double.NaN, lcdWind = Double.NaN;
+    private volatile String lcdWindDir = "", lcdTime = "";
 
     private boolean retroLcd() {
         return getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("retro_lcd", true);
@@ -684,8 +704,8 @@ public class TempService extends Service {
      * nombre arriba (calle), dato grande en el centro (temperatura) y sobre abajo (parte reciente).
      * Se dibuja a 100x40 "píxeles" y se amplía x6 sin suavizado, con rejilla, sombra y luz de fondo.
      */
-    private static final String FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZÑ-.,/:°'()";
-    private static final int[][] FONT = {{0,0,0,0,0,0,0},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{14,17,17,17,31,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31},{13,22,17,25,21,19,17},{0,0,0,31,0,0,0},{0,0,0,0,0,12,12},{0,0,0,0,12,4,8},{0,1,2,4,8,16,0},{0,12,12,0,12,12,0},{12,18,18,12,0,0,0},{4,4,8,0,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8}};
+    private static final String FONT_CHARS = "% 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZÑ-.,/:°'()";
+    private static final int[][] FONT = {{24,25,2,4,8,19,3},{0,0,0,0,0,0,0},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{14,17,17,17,31,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31},{13,22,17,25,21,19,17},{0,0,0,31,0,0,0},{0,0,0,0,0,12,12},{0,0,0,0,12,4,8},{0,1,2,4,8,16,0},{0,12,12,0,12,12,0},{12,18,18,12,0,0,0},{4,4,8,0,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8}};
 
     private static final int LW = 100, LH = 40;
 
@@ -748,16 +768,19 @@ public class TempService extends Service {
      * cobertura a la izquierda (cercanía de la estación), batería a la derecha (humedad),
      * calle arriba, temperatura grande en el centro y sobre abajo (parte reciente).
      */
-    static Bitmap lcdBitmap(String street, double temp, double humidity, float distance, boolean envelope) {
-        final int W = LW, H = LH, K = 6;
+    static Bitmap lcdBitmap(String top, String bigText, double humidity, float distance, boolean envelope) {
+        final int W = LW, H = LH, K = 4; // x4 para que varias pantallas quepan en la notificación
         float[] ink = new float[W * H];
 
         int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
                 : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
-        int lit = Math.round(bars * 6 / 5f);
-        for (int i = 0; i < 6; i++) {
-            int y = 6 + i * 4, w = 5 - (i * 3) / 5;
-            lcdRect(ink, 3, y, 3 + w - 1, y + 1, i >= 6 - lit ? 0.9f : 0.16f);
+        // Cobertura como en el original: columna de 7 rayas pegadas que se estrechan hacia abajo;
+        // solo se ven las encendidas, desde abajo hacia arriba.
+        int lit = Math.round(bars * 7 / 5f);
+        for (int i = 0; i < 7; i++) {
+            if (i < 7 - lit) continue;
+            int y = 8 + i * 3, w = 6 - i * 5 / 6;
+            lcdRect(ink, 3, y, 3 + w - 1, y + 1, 0.9f);
         }
         lcdRect(ink, 88, 9, 96, 9, 0.9f); lcdRect(ink, 88, 30, 96, 30, 0.9f);
         lcdRect(ink, 88, 9, 88, 30, 0.9f); lcdRect(ink, 96, 9, 96, 30, 0.9f);
@@ -773,10 +796,10 @@ public class TempService extends Service {
             for (int[] q : v) ink[q[1] * W + q[0]] = 0.9f;
         }
 
-        String l1 = lcdText(street);
+        String l1 = lcdText(top);
         while (!l1.isEmpty() && lcdWidth(l1, 1) > 72) l1 = l1.substring(0, l1.length() - 1);
         lcdDraw(ink, l1.trim(), W / 2, 4, 1);
-        String l2 = String.format(Locale.getDefault(), "%.1f°", temp).replace('.', ',');
+        String l2 = lcdText(bigText.replace('.', ','));
         int sc = lcdWidth(l2, 2) <= 80 ? 2 : 1;
         lcdDraw(ink, l2, W / 2, sc == 2 ? 14 : 18, sc);
 
