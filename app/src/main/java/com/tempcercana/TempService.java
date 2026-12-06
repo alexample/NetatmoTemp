@@ -285,6 +285,11 @@ public class TempService extends Service {
             if (ageMin >= 30) big.append(" (la estación lleva ").append(ageMin).append(" min sin enviar datos)");
             big.append('\n').append(String.format(Locale.US, "Coordenadas: %.4f, %.4f", s.lat, s.lon));
             if (!s.id.isEmpty()) big.append('\n').append("ID estación: ").append(s.id);
+            if (!s.discarded.isEmpty()) {
+                big.append('\n').append("Descartada").append(s.discarded.size() > 1 ? "s" : "")
+                        .append(" por dato anómalo: ");
+                big.append(String.join("; ", s.discarded));
+            }
             stLat = s.lat;
             stLon = s.lon;
             lastBig = big.toString();

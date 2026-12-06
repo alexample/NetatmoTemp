@@ -14,7 +14,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 
 /** Cliente mínimo de la API de Netatmo: renovación de token y getpublicdata. */
@@ -46,6 +49,10 @@ public class NetatmoClient {
         public double windAngle = Double.NaN;     // grados
         public double gustStrength = Double.NaN;  // km/h
         public double gustAngle = Double.NaN;     // grados
+        /** Estaciones más cercanas descartadas por dato anómalo (descripción). */
+        public List<String> discarded = new ArrayList<>();
+        /** Cuántas estaciones se han comparado. */
+        public int neighbours = 0;
     }
 
     public static class ApiException extends Exception {
@@ -54,27 +61,70 @@ public class NetatmoClient {
     }
 
     /** Busca la estación con temperatura más cercana, ampliando el radio si hace falta. */
+    /** Diferencia máxima con la mediana de las estaciones vecinas antes de considerar anómalo un dato. */
+    static final double ANOMALY_C = 3.0;
+    /** Cuántas estaciones vecinas se usan como referencia. */
+    private static final int NEIGHBOURS = 8;
+
+    /**
+     * Estación más cercana con temperatura. Si su dato se aleja más de {@link #ANOMALY_C} °C de la
+     * mediana de las estaciones vecinas, se descarta y se pasa a la siguiente más próxima.
+     */
     public static Station nearest(Context c, double lat, double lon) throws Exception {
         double[] deltas = {0.03, 0.1, 0.3}; // ~3 km, ~10 km, ~30 km
-        for (double d : deltas) {
-            Station s = query(c, lat, lon, d);
-            if (s != null) return s;
+        List<Station> all = new ArrayList<>();
+        for (int k = 0; k < deltas.length; k++) {
+            all = query(c, lat, lon, deltas[k]);
+            // Hacen falta unas cuantas estaciones para poder comparar; si hay pocas, ampliar la zona.
+            if (all.size() >= 5 || (k == deltas.length - 1 && !all.isEmpty())) break;
         }
-        return null;
+        if (all.isEmpty()) return null;
+        Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
+
+        List<String> discarded = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            Station cand = all.get(i);
+            List<Double> ref = new ArrayList<>();
+            for (Station o : all) {
+                if (o != cand) ref.add(o.temp);
+                if (ref.size() >= NEIGHBOURS) break;
+            }
+            if (ref.size() >= 3) {
+                double med = median(ref);
+                if (Math.abs(cand.temp - med) > ANOMALY_C) {
+                    discarded.add(String.format(Locale.getDefault(),
+                            "%.1f °C a %.0f m (las vecinas marcan %.1f °C)", cand.temp, cand.distanceM, med));
+                    continue;
+                }
+            }
+            cand.discarded = discarded;
+            cand.neighbours = all.size();
+            return cand;
+        }
+        // Si todas parecen anómalas (no debería pasar), quedarse con la más cercana.
+        return all.get(0);
     }
 
-    private static Station query(Context c, double lat, double lon, double d) throws Exception {
+    private static double median(List<Double> v) {
+        List<Double> s = new ArrayList<>(v);
+        Collections.sort(s);
+        int n = s.size();
+        return n % 2 == 1 ? s.get(n / 2) : (s.get(n / 2 - 1) + s.get(n / 2)) / 2.0;
+    }
+
+    /** Todas las estaciones con temperatura reciente de la zona, con sus datos. */
+    private static List<Station> query(Context c, double lat, double lon, double d) throws Exception {
         String url = PUBLIC_URL
                 + "?lat_ne=" + fmt(lat + d) + "&lon_ne=" + fmt(lon + d)
                 + "&lat_sw=" + fmt(lat - d) + "&lon_sw=" + fmt(lon - d)
                 + "&required_data=temperature&filter=true";
         String resp = fetch(c, url);
+        List<Station> out = new ArrayList<>();
 
         JSONArray body = new JSONObject(resp).optJSONArray("body");
-        if (body == null) return null;
+        if (body == null) return out;
 
         long now = System.currentTimeMillis() / 1000;
-        Station best = null;
         float[] dist = new float[1];
 
         for (int i = 0; i < body.length(); i++) {
@@ -87,7 +137,6 @@ public class NetatmoClient {
             if (loc == null || loc.length() < 2) continue;
             double sLon = loc.optDouble(0), sLat = loc.optDouble(1);
 
-            boolean chosenHere = false;
             Iterator<String> keys = measures.keys();
             while (keys.hasNext()) {
                 JSONObject m = measures.optJSONObject(keys.next());
@@ -112,25 +161,24 @@ public class NetatmoClient {
                 if (vals == null || vals.length() <= idx || vals.isNull(idx)) continue;
 
                 Location.distanceBetween(lat, lon, sLat, sLon, dist);
-                if (best == null || dist[0] < best.distanceM) {
-                    best = new Station();
-                    best.temp = vals.optDouble(idx);
-                    best.distanceM = dist[0];
-                    best.city = place.optString("city", "");
-                    best.street = place.optString("street", "");
-                    if (hIdx >= 0 && vals.length() > hIdx && !vals.isNull(hIdx)) best.humidity = vals.optDouble(hIdx);
-                    if (place.has("altitude")) best.altitude = place.optInt("altitude");
-                    best.country = place.optString("country", "");
-                    best.id = st.optString("_id", "");
-                    best.lat = sLat;
-                    best.lon = sLon;
-                    best.timestamp = ts;
-                    chosenHere = true;
-                }
+                Station s = new Station();
+                s.temp = vals.optDouble(idx);
+                s.distanceM = dist[0];
+                s.city = place.optString("city", "");
+                s.street = place.optString("street", "");
+                if (hIdx >= 0 && vals.length() > hIdx && !vals.isNull(hIdx)) s.humidity = vals.optDouble(hIdx);
+                if (place.has("altitude")) s.altitude = place.optInt("altitude");
+                s.country = place.optString("country", "");
+                s.id = st.optString("_id", "");
+                s.lat = sLat;
+                s.lon = sLon;
+                s.timestamp = ts;
+                fillExtras(s, measures);
+                out.add(s);
+                break; // un módulo de temperatura por estación
             }
-            if (chosenHere) fillExtras(best, measures);
         }
-        return best;
+        return out;
     }
 
     /**
