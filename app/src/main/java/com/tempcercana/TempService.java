@@ -33,6 +33,7 @@ import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.CancellationSignal;
 import android.os.Looper;
+import android.widget.RemoteViews;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
@@ -342,12 +343,15 @@ public class TempService extends Service {
                 return intervalMs();
             }
             lastTempValue = s.temp;
+            lcdHumidity = s.humidity;
+            lcdDistance = s.distanceM;
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
             String street = streetOf(s);
             if (!street.isEmpty()) s.street = street;
             String place = !s.street.isEmpty() ? s.street : s.city;
+            lcdStreet = place;
             StringBuilder addr = new StringBuilder(s.street);
             if (!s.city.isEmpty()) addr.append(addr.length() > 0 ? ", " : "").append(s.city);
             if (!s.country.isEmpty()) addr.append(" (").append(s.country).append(")");
@@ -451,7 +455,13 @@ public class TempService extends Service {
         b.addAction(new Notification.Action.Builder((Icon) null, "Ajustes", settings).build());
         if (text != null) b.setContentText(text);
         boolean details = lastBig != null && text != null && text.equals(lastText);
-        if (asConversation()) {
+        if (retroLcd() && details && !Double.isNaN(lastTempValue)) {
+            // Pantalla LCD retro al desplegar: dos líneas (calle y temperatura) + barras y batería.
+            RemoteViews rv = new RemoteViews(getPackageName(), R.layout.lcd);
+            rv.setImageViewBitmap(R.id.lcd, lcdBitmap(lcdStreet, lastTempValue, lcdHumidity, lcdDistance));
+            b.setStyle(new Notification.DecoratedCustomViewStyle());
+            b.setCustomBigContentView(rv);
+        } else if (asConversation()) {
             // Disfrazada de conversación: Android pone las conversaciones por encima del resto.
             Person temp = tempPerson(iconText);
             String msg = title + "\n" + (details ? lastBig : (text != null ? text : ""));
@@ -655,6 +665,81 @@ public class TempService extends Service {
     }
 
     static final String SHORTCUT_ID = "temp_conv";
+
+    // --- Pantalla LCD retro ---
+    private volatile String lcdStreet = "";
+    private volatile double lcdHumidity = Double.NaN;
+    private volatile float lcdDistance = Float.NaN;
+
+    private boolean retroLcd() {
+        return getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("retro_lcd", true);
+    }
+
+    /**
+     * Dibuja una pantalla de móvil antiguo: se pinta a baja resolución sin suavizado y se amplía
+     * sin filtrar para que se vean los "píxeles" del LCD, con la rejilla entre ellos.
+     */
+    static Bitmap lcdBitmap(String street, double temp, double humidity, float distance) {
+        final int W = 120, H = 44, K = 5;
+        final int ink = 0xFF27331F;
+        Bitmap small = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(small);
+        c.drawColor(0xFF9DB57F);
+        Paint p = new Paint();
+        p.setAntiAlias(false);
+        p.setColor(ink);
+
+        // Barras de "cobertura" a la izquierda = cercanía de la estación.
+        int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
+                : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
+        for (int i = 0; i < 5; i++) {
+            int y = 8 + i * 5;
+            int w = 2 + (4 - i);          // la de arriba más larga, como en los móviles antiguos
+            p.setColor(i >= 5 - bars ? ink : 0x2027331F);
+            c.drawRect(3, y, 3 + w, y + 3, p);
+        }
+        // "Batería" a la derecha = humedad.
+        p.setColor(ink);
+        p.setStyle(Paint.Style.STROKE);
+        c.drawRect(108, 10, 115, 33, p);
+        p.setStyle(Paint.Style.FILL);
+        c.drawRect(110, 8, 113, 10, p);
+        if (!Double.isNaN(humidity)) {
+            int levels = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 20.0);
+            for (int i = 0; i < levels; i++) {
+                int y = 30 - i * 4;
+                c.drawRect(110, y, 114, y + 2, p);
+            }
+        }
+
+        // Línea 1: la calle, pequeña.
+        Paint t1 = new Paint();
+        t1.setAntiAlias(false);
+        t1.setColor(ink);
+        t1.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        t1.setTextSize(9);
+        t1.setTextAlign(Paint.Align.CENTER);
+        String line1 = street == null ? "" : street;
+        while (line1.length() > 1 && t1.measureText(line1) > 92) line1 = line1.substring(0, line1.length() - 1);
+        if (street != null && !line1.equals(street)) line1 = line1.trim() + ".";
+        c.drawText(line1, W / 2f, 11, t1);
+
+        // Línea 2: la temperatura, grande.
+        Paint t2 = new Paint(t1);
+        t2.setTextSize(25);
+        String line2 = String.format(Locale.getDefault(), "%.1f°C", temp);
+        if (t2.measureText(line2) > 96) t2.setTextSize(25 * 96 / t2.measureText(line2));
+        c.drawText(line2, W / 2f, 38, t2);
+
+        // Ampliar sin suavizado y dibujar la rejilla del LCD.
+        Bitmap big = Bitmap.createScaledBitmap(small, W * K, H * K, false).copy(Bitmap.Config.RGB_565, true);
+        Canvas cb = new Canvas(big);
+        Paint grid = new Paint();
+        grid.setColor(0x33B9CFA0);
+        for (int x = 0; x < W * K; x += K) cb.drawLine(x, 0, x, H * K, grid);
+        for (int y = 0; y < H * K; y += K) cb.drawLine(0, y, W * K, y, grid);
+        return big;
+    }
 
     private boolean asConversation() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
