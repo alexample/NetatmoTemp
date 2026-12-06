@@ -407,24 +407,49 @@ public class TempService extends Service {
     private String streetOf(NetatmoClient.Station s) {
         String key = String.format(Locale.US, "%.5f,%.5f", s.lat, s.lon);
         if (key.equals(cachedStreetKey)) return cachedStreet;
-        String street = "";
-        try {
-            if (Geocoder.isPresent()) {
-                List<Address> list = new Geocoder(this, Locale.getDefault()).getFromLocation(s.lat, s.lon, 1);
-                if (list != null && !list.isEmpty()) {
-                    Address a = list.get(0);
-                    if (a.getThoroughfare() != null) {
-                        street = a.getThoroughfare()
-                                + (a.getSubThoroughfare() != null ? " " + a.getSubThoroughfare() : "");
-                    }
-                    if (s.city.isEmpty() && a.getLocality() != null) s.city = a.getLocality();
-                }
-            }
-        } catch (Exception ignored) {}
-        if (street.isEmpty()) street = s.street; // lo que dé Netatmo, si da algo
+        String street = nearestStreet(s.lat, s.lon, s);
+        if (street.isEmpty()) street = stripNumber(s.street); // lo que dé Netatmo, si da algo
         cachedStreetKey = key;
         cachedStreet = street;
         return street;
+    }
+
+    /**
+     * Nombre de la calle más próxima a un punto, sin número de portal (por privacidad del dueño).
+     * Pide varias direcciones y se queda con la que está realmente más cerca, porque la primera
+     * que devuelve el geocodificador a veces está a cientos de metros. Si ninguna está a menos
+     * de 150 m, devuelve el barrio.
+     */
+    @SuppressWarnings("deprecation")
+    private String nearestStreet(double lat, double lon, NetatmoClient.Station fillCity) {
+        try {
+            if (!Geocoder.isPresent()) return "";
+            List<Address> list = new Geocoder(this, Locale.getDefault()).getFromLocation(lat, lon, 8);
+            if (list == null || list.isEmpty()) return "";
+            String best = null, area = null;
+            float bestD = Float.MAX_VALUE;
+            float[] d = new float[1];
+            for (Address a : list) {
+                if (fillCity != null && fillCity.city.isEmpty() && a.getLocality() != null) fillCity.city = a.getLocality();
+                if (area == null && a.getSubLocality() != null) area = a.getSubLocality();
+                if (a.getThoroughfare() == null) continue;
+                float dist = 0;
+                if (a.hasLatitude() && a.hasLongitude()) {
+                    Location.distanceBetween(lat, lon, a.getLatitude(), a.getLongitude(), d);
+                    dist = d[0];
+                }
+                if (dist < bestD) { bestD = dist; best = a.getThoroughfare(); }
+            }
+            if (best != null && bestD <= 150) return best;
+            if (area != null) return "zona de " + area;
+            return best != null ? "cerca de " + best : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String stripNumber(String street) {
+        return street == null ? "" : street.replaceAll("[,\\s]*\\d+.*$", "").trim();
     }
 
     /** Acción del aviso que reciben MacroDroid, Tasker, etc. en cada actualización correcta. */
@@ -544,17 +569,8 @@ public class TempService extends Service {
         String d = o.distanceM < 1000
                 ? String.format(Locale.getDefault(), "%.0f m", o.distanceM)
                 : String.format(Locale.getDefault(), "%.1f km", o.distanceM / 1000f);
-        String street = "";
-        try {
-            if (Geocoder.isPresent()) {
-                @SuppressWarnings("deprecation")
-                List<Address> list = new Geocoder(this, Locale.getDefault()).getFromLocation(o.lat, o.lon, 1);
-                if (list != null && !list.isEmpty() && list.get(0).getThoroughfare() != null) {
-                    street = list.get(0).getThoroughfare();
-                }
-            }
-        } catch (Exception ignored) {}
-        if (street.isEmpty()) street = !o.street.isEmpty() ? o.street : o.city;
+        String street = nearestStreet(o.lat, o.lon, null);
+        if (street.isEmpty()) street = !o.street.isEmpty() ? stripNumber(o.street) : o.city;
         return "otra estación a " + d + (street.isEmpty() ? "" : " · " + street);
     }
 
