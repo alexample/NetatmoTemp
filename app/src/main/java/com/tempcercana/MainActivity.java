@@ -33,7 +33,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval, report;
-    private CheckBox asConversation;
+    private CheckBox asConversation, moveMode;
     private String shownRefresh = "";
 
     @Override
@@ -69,6 +69,11 @@ public class MainActivity extends Activity {
         report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
                 String.valueOf(p.getInt("report_min", 60)), false);
         report.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        moveMode = new CheckBox(this);
+        moveMode.setText("Modo movimiento: al desplazarte (p. ej. en coche) actualizar cada ~400 m");
+        moveMode.setChecked(p.getBoolean("move_mode", true));
+        root.addView(moveMode);
 
         asConversation = new CheckBox(this);
         asConversation.setText("Mostrar como conversación (por encima de WhatsApp y demás)");
@@ -159,6 +164,7 @@ public class MainActivity extends Activity {
                 j.put("interval_min", p.getInt("interval_min", 10));
                 j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
+                j.put("move_mode", p.getBoolean("move_mode", true));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
                 }
@@ -177,6 +183,7 @@ public class MainActivity extends Activity {
                 if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
                 if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
+                if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
                 e.commit();
                 Toast.makeText(this, "Configuración importada. Pulsa «Guardar e iniciar»", Toast.LENGTH_LONG).show();
                 recreate(); // recargar los campos con los valores importados
@@ -207,6 +214,7 @@ public class MainActivity extends Activity {
                 .putInt("interval_min", min)
                 .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
+                .putBoolean("move_mode", moveMode.isChecked())
                 .apply();
     }
 

@@ -67,7 +67,25 @@ public class TempService extends Service {
     private volatile double stLat = Double.NaN, stLon = Double.NaN;
     private boolean running = false;
 
-    private final LocationListener listener = loc -> lastLocation = loc;
+    // --- Modo movimiento: al desplazarse (p. ej. en coche) se consulta sin esperar al intervalo ---
+    private static final float MOVE_TRIGGER_M = 400f;      // distancia recorrida para volver a consultar
+    private static final long MOVE_MIN_GAP_MS = 60_000L;   // como mucho una consulta por minuto
+    private volatile Location lastQueryLoc = null;
+    private volatile long lastUpdateMs = 0;
+
+    private boolean moveMode() {
+        return getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("move_mode", true);
+    }
+
+    private final LocationListener listener = loc -> {
+        lastLocation = loc;
+        if (!moveMode() || lastQueryLoc == null) return;
+        if (loc.distanceTo(lastQueryLoc) >= MOVE_TRIGGER_M
+                && System.currentTimeMillis() - lastUpdateMs >= MOVE_MIN_GAP_MS) {
+            lastUpdateMs = System.currentTimeMillis();
+            worker.post(this::update);
+        }
+    };
 
     // --- Programación con AlarmManager: sigue funcionando con el móvil en reposo (Doze) ---
     // Tras un error se reintenta a los 30 s, 1 min, 2 min, 4 min… hasta el intervalo normal.
@@ -210,7 +228,9 @@ public class TempService extends Service {
         for (String prov : providers) {
             try {
                 if (lm.getAllProviders().contains(prov)) {
-                    lm.requestLocationUpdates(prov, 2 * 60_000L, 50f, listener, Looper.getMainLooper());
+                    // En modo movimiento, posiciones cada 20 s / 100 m (Android las agrupa si estás quieto).
+                    if (moveMode()) lm.requestLocationUpdates(prov, 20_000L, 100f, listener, Looper.getMainLooper());
+                    else lm.requestLocationUpdates(prov, 2 * 60_000L, 50f, listener, Looper.getMainLooper());
                     if (!LocationManager.PASSIVE_PROVIDER.equals(prov)) any = true;
                 }
             } catch (Exception ignored) {}
@@ -259,7 +279,10 @@ public class TempService extends Service {
 
     @SuppressWarnings("MissingPermission")
     private Location bestLocation() {
-        Location fresh = freshLocation();
+        // Si ya hay una posición de hace menos de 1 min (p. ej. en marcha), no hace falta pedir otra.
+        Location recent = lastLocation;
+        boolean isRecent = recent != null && System.currentTimeMillis() - recent.getTime() < 60_000L;
+        Location fresh = isRecent ? null : freshLocation();
         if (fresh != null) lastLocation = fresh;
         Location best = lastLocation;
         if (hasLocationPermission()) for (String prov : lm.getAllProviders()) {
@@ -301,7 +324,9 @@ public class TempService extends Service {
     /** Devuelve cuánto esperar hasta la próxima actualización. */
     private long doUpdate() {
         try {
+            lastUpdateMs = System.currentTimeMillis();
             Location loc = bestLocation();
+            if (loc != null) lastQueryLoc = loc;
             if (loc != null) {
                 myLocInfo = "Tu posición: " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(
                         loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis()))
