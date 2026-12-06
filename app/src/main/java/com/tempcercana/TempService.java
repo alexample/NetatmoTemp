@@ -297,6 +297,7 @@ public class TempService extends Service {
             show(lastTempText, title, text);
             goodTitle = title;
             goodText = text;
+            broadcast(s, place, dist, time);
             retryDelay = RETRY_FIRST_MS;
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
             return intervalMs();
@@ -417,6 +418,36 @@ public class TempService extends Service {
         cachedStreetKey = key;
         cachedStreet = street;
         return street;
+    }
+
+    /** Acción del aviso que reciben MacroDroid, Tasker, etc. en cada actualización correcta. */
+    static final String ACTION_DATA = "com.tempcercana.TEMP";
+
+    /**
+     * Envía los datos como "intent" a cualquier app de automatización que lo escuche.
+     * Todos los extras van como texto para que MacroDroid los guarde directamente en variables.
+     */
+    private void broadcast(NetatmoClient.Station s, String place, String dist, String time) {
+        Locale l = Locale.getDefault();
+        Intent i = new Intent(ACTION_DATA);
+        i.putExtra("temp", String.format(l, "%.1f", s.temp));
+        i.putExtra("humedad", Double.isNaN(s.humidity) ? "" : String.format(l, "%.0f", s.humidity));
+        i.putExtra("presion", Double.isNaN(s.pressure) ? "" : String.format(l, "%.1f", s.pressure));
+        i.putExtra("lluvia_1h", Double.isNaN(s.rain60) ? "" : String.format(l, "%.1f", s.rain60));
+        i.putExtra("lluvia_24h", Double.isNaN(s.rain24) ? "" : String.format(l, "%.1f", s.rain24));
+        i.putExtra("viento", Double.isNaN(s.windStrength) ? "" : String.format(l, "%.0f", s.windStrength));
+        i.putExtra("rafagas", Double.isNaN(s.gustStrength) ? "" : String.format(l, "%.0f", s.gustStrength));
+        i.putExtra("calle", place);
+        i.putExtra("ciudad", s.city);
+        i.putExtra("distancia", dist);
+        i.putExtra("hora", time);
+        i.putExtra("estacion", s.id);
+        i.putExtra("lat", String.format(Locale.US, "%.5f", s.lat));
+        i.putExtra("lon", String.format(Locale.US, "%.5f", s.lon));
+        i.putExtra("texto", String.format(l, "%.1f °C", s.temp)
+                + (Double.isNaN(s.humidity) ? "" : String.format(l, " · %.0f %%", s.humidity))
+                + (place.isEmpty() ? "" : " · " + place));
+        try { sendBroadcast(i); } catch (Exception ignored) {}
     }
 
     static final String REPORT_CHANNEL = "report";
