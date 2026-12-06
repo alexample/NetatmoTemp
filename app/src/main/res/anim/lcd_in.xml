@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Entra desde abajo: desplazamiento vertical como en los menús de los móviles antiguos. -->
+<!-- Entra desde la derecha: desplazamiento horizontal como en los menús de los móviles antiguos. -->
 <translate xmlns:android="http://schemas.android.com/apk/res/android"
     android:duration="450"
-    android:fromYDelta="100%"
-    android:toYDelta="0%"
+    android:fromXDelta="100%"
+    android:toXDelta="0%"
     android:interpolator="@android:anim/decelerate_interpolator" />
