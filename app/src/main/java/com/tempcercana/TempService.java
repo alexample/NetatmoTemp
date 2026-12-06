@@ -684,75 +684,102 @@ public class TempService extends Service {
      * nombre arriba (calle), dato grande en el centro (temperatura) y sobre abajo (parte reciente).
      * Se dibuja a 100x40 "píxeles" y se amplía x6 sin suavizado, con rejilla, sombra y luz de fondo.
      */
-    static Bitmap lcdBitmap(String street, double temp, double humidity, float distance, boolean envelope) {
-        final int W = 100, H = 40, K = 6;
-        Bitmap small = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(small);
-        Paint p = new Paint();
-        p.setAntiAlias(false);
-        p.setColor(Color.BLACK);
+    private static final String FONT_CHARS = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZÑ-.,/:°'()";
+    private static final int[][] FONT = {{0,0,0,0,0,0,0},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{14,17,17,17,31,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31},{13,22,17,25,21,19,17},{0,0,0,31,0,0,0},{0,0,0,0,0,12,12},{0,0,0,0,12,4,8},{0,1,2,4,8,16,0},{0,12,12,0,12,12,0},{12,18,18,12,0,0,0},{4,4,8,0,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8}};
 
-        // Cobertura: columna de 6 rayas, la de arriba más ancha; encendidas según la cercanía.
+    private static final int LW = 100, LH = 40;
+
+    /** Mayúsculas sin tildes (conservando la Ñ) y abreviaturas, como en la agenda de un móvil antiguo. */
+    private static String lcdText(String s) {
+        if (s == null) return "";
+        String[][] ab = {{"Calle ", "C/ "}, {"Avenida ", "Av. "}, {"Plaza ", "Pl. "}, {"Paseo ", "P. "},
+                {"Carretera ", "Ctra. "}, {"Camino ", "Cno. "}, {"Polígono ", "Pol. "}, {"Poligono ", "Pol. "}};
+        for (String[] r : ab) s = s.replace(r[0], r[1]);
+        s = s.toUpperCase(Locale.ROOT).replace('Ñ', '\u0001');
+        s = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .replace('\u0001', 'Ñ');
+        StringBuilder b = new StringBuilder();
+        for (char ch : s.toCharArray()) if (FONT_CHARS.indexOf(ch) >= 0) b.append(ch);
+        return b.toString();
+    }
+
+    /** Columnas que ocupa un carácter: letras y cifras, las 5; signos, solo las que usan. */
+    private static int[] span(char ch) {
+        if (Character.isLetterOrDigit(ch)) return new int[]{0, 4};
+        if (ch == ' ') return new int[]{0, 2};
+        int[] rows = FONT[FONT_CHARS.indexOf(ch)];
+        int lo = 5, hi = -1;
+        for (int col = 0; col < 5; col++)
+            for (int r : rows) if (((r >> (4 - col)) & 1) != 0) { lo = Math.min(lo, col); hi = Math.max(hi, col); }
+        return hi < 0 ? new int[]{0, 2} : new int[]{lo, hi};
+    }
+
+    private static int lcdWidth(String s, int sc) {
+        if (s.isEmpty()) return 0;
+        int w = 0;
+        for (char ch : s.toCharArray()) { int[] sp = span(ch); w += (sp[1] - sp[0] + 2) * sc; }
+        return w - sc;
+    }
+
+    private static void lcdDraw(float[] ink, String s, int cx, int y, int sc) {
+        int x = cx - lcdWidth(s, sc) / 2;
+        for (char ch : s.toCharArray()) {
+            int[] sp = span(ch);
+            int[] rows = FONT[FONT_CHARS.indexOf(ch)];
+            for (int r = 0; r < 7; r++)
+                for (int col = sp[0]; col <= sp[1]; col++)
+                    if (((rows[r] >> (4 - col)) & 1) != 0)
+                        for (int dy = 0; dy < sc; dy++)
+                            for (int dx = 0; dx < sc; dx++) {
+                                int px = x + (col - sp[0]) * sc + dx, py = y + r * sc + dy;
+                                if (px >= 0 && px < LW && py >= 0 && py < LH) ink[py * LW + px] = 0.9f;
+                            }
+            x += (sp[1] - sp[0] + 2) * sc;
+        }
+    }
+
+    private static void lcdRect(float[] ink, int x0, int y0, int x1, int y1, float v) {
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) ink[y * LW + x] = v;
+    }
+
+    /**
+     * Pantalla al estilo de los móviles de finales de los 90 (LCD verde lima retroiluminado), con una
+     * fuente de puntos de 5x7 dibujada punto a punto para que se vea igual en cualquier móvil:
+     * cobertura a la izquierda (cercanía de la estación), batería a la derecha (humedad),
+     * calle arriba, temperatura grande en el centro y sobre abajo (parte reciente).
+     */
+    static Bitmap lcdBitmap(String street, double temp, double humidity, float distance, boolean envelope) {
+        final int W = LW, H = LH, K = 6;
+        float[] ink = new float[W * H];
+
         int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
                 : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
         int lit = Math.round(bars * 6 / 5f);
         for (int i = 0; i < 6; i++) {
             int y = 6 + i * 4, w = 5 - (i * 3) / 5;
-            p.setColor(i >= 6 - lit ? Color.BLACK : 0x2D000000);
-            c.drawRect(3, y, 3 + w, y + 2, p);
+            lcdRect(ink, 3, y, 3 + w - 1, y + 1, i >= 6 - lit ? 0.9f : 0.16f);
         }
-        // Batería: contorno vertical con relleno desde abajo según la humedad.
-        p.setColor(Color.BLACK);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(0);
-        c.drawRect(90.5f, 9.5f, 95.5f, 30.5f, p);
-        p.setStyle(Paint.Style.FILL);
-        c.drawRect(91, 7, 95, 9, p);
+        lcdRect(ink, 88, 9, 96, 9, 0.9f); lcdRect(ink, 88, 30, 96, 30, 0.9f);
+        lcdRect(ink, 88, 9, 88, 30, 0.9f); lcdRect(ink, 96, 9, 96, 30, 0.9f);
+        lcdRect(ink, 90, 7, 94, 8, 0.9f);
         if (!Double.isNaN(humidity)) {
-            float lv = (float) (Math.max(0, Math.min(100, humidity)) / 100.0 * 19);
-            if (lv >= 1) c.drawRect(92, 29 - lv, 94, 29, p);
+            int lv = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 100.0 * 19);
+            if (lv > 0) lcdRect(ink, 90, 29 - lv + 1, 94, 28, 0.9f);
         }
-        // Sobre abajo en el centro: parte meteorológico reciente.
         if (envelope) {
-            p.setStyle(Paint.Style.STROKE);
-            c.drawRect(46.5f, 33.5f, 53.5f, 38.5f, p);
-            c.drawLine(46.5f, 33.5f, 50f, 36.5f, p);
-            c.drawLine(50f, 36.5f, 53.5f, 33.5f, p);
-            p.setStyle(Paint.Style.FILL);
+            lcdRect(ink, 46, 33, 53, 33, 0.9f); lcdRect(ink, 46, 38, 53, 38, 0.9f);
+            lcdRect(ink, 46, 33, 46, 38, 0.9f); lcdRect(ink, 53, 33, 53, 38, 0.9f);
+            int[][] v = {{47, 34}, {48, 35}, {49, 36}, {50, 36}, {51, 35}, {52, 34}};
+            for (int[] q : v) ink[q[1] * W + q[0]] = 0.9f;
         }
 
-        // Línea 1: la calle en negrita, como el nombre del operador.
-        Paint t1 = new Paint(Paint.ANTI_ALIAS_FLAG);
-        t1.setColor(Color.BLACK);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
-        t1.setTextSize(9);
-        t1.setTextAlign(Paint.Align.CENTER);
-        String line1 = street == null ? "" : street
-                .replace("Calle ", "C/ ").replace("Avenida ", "Av. ").replace("Plaza ", "Pl. ")
-                .replace("Paseo ", "Pº ").replace("Carretera ", "Ctra. ").replace("Camino ", "Cno. ");
-        while (line1.length() > 1 && t1.measureText(line1) > 76) line1 = line1.substring(0, line1.length() - 1);
-        c.drawText(line1.trim(), W / 2f, 12, t1);
-        // Línea 2: la temperatura con cifras altas y estrechas, como la hora del original.
-        Paint t2 = new Paint(Paint.ANTI_ALIAS_FLAG);
-        t2.setColor(Color.BLACK);
-        t2.setTypeface(Typeface.create("sans-serif-condensed", Typeface.NORMAL));
-        t2.setTextAlign(Paint.Align.CENTER);
-        t2.setTextSize(19);
-        t2.setTextScaleX(0.72f);
-        String line2 = String.format(Locale.getDefault(), "%.1f°", temp);
-        if (t2.measureText(line2) > 76) t2.setTextScaleX(0.72f * 76 / t2.measureText(line2));
-        c.drawText(line2, W / 2f, 30, t2);
+        String l1 = lcdText(street);
+        while (!l1.isEmpty() && lcdWidth(l1, 1) > 72) l1 = l1.substring(0, l1.length() - 1);
+        lcdDraw(ink, l1.trim(), W / 2, 4, 1);
+        String l2 = String.format(Locale.getDefault(), "%.1f°", temp).replace('.', ',');
+        int sc = lcdWidth(l2, 2) <= 80 ? 2 : 1;
+        lcdDraw(ink, l2, W / 2, sc == 2 ? 14 : 18, sc);
 
-        // Máscara de tinta con umbral para que queden "píxeles" nítidos.
-        int[] src = new int[W * H];
-        small.getPixels(src, 0, W, 0, 0, W, H);
-        float[] ink = new float[W * H];
-        for (int i = 0; i < src.length; i++) {
-            int a = src[i] >>> 24;
-            ink[i] = a > 105 ? 0.9f : (a > 30 ? 0.16f : 0f);
-        }
-
-        // Ampliación: luz de fondo verde lima (más clara en el centro), sombra tenue y rejilla casi invisible.
         final int BW = W * K, BH = H * K;
         final int bgR = 0xBE, bgG = 0xE4, bgB = 0x7E, inkR = 0x24, inkG = 0x30, inkB = 0x18;
         int[] out = new int[BW * BH];
@@ -763,8 +790,7 @@ public class TempService extends Service {
                 float light = 1f - 0.22f * (dx * dx * 0.6f + dy * dy * 0.8f);
                 if (x % K == 0 || y % K == 0) light *= 0.985f;
                 float r = bgR * light, g = bgG * light, b = bgB * light;
-                int sx = (x - 4) / K, sy = (y - 4) / K;
-                if (x >= 4 && y >= 4 && ink[sy * W + sx] >= 0.9f) {
+                if (x >= 4 && y >= 4 && ink[((y - 4) / K) * W + (x - 4) / K] >= 0.9f) {
                     r += (inkR - r) * 0.15f; g += (inkG - g) * 0.15f; b += (inkB - b) * 0.15f;
                 }
                 float k = ink[(y / K) * W + (x / K)];
