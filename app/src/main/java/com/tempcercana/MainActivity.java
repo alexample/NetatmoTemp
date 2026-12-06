@@ -234,6 +234,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Al abrir la app, el servicio recupera el acceso a la ubicación (Android solo lo da en primer plano
+        // tras un reinicio) y pide una posición nueva.
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (p.getBoolean("enabled", false)
+                && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_REFRESH));
+            } catch (Exception ignored) {}
+        }
+    }
+
     private void startTempService() {
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", true).commit();
         Intent i = new Intent(this, TempService.class);

@@ -31,6 +31,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.CancellationSignal;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -39,6 +40,8 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Servicio en primer plano que mantiene la temperatura en la barra de notificaciones. */
 public class TempService extends Service {
@@ -59,6 +62,7 @@ public class TempService extends Service {
     private volatile String lastTitle = "Buscando estación…";
     private volatile String lastText = null;
     private volatile String lastBig = null;
+    private volatile String myLocInfo = null;
     private volatile double lastTempValue = Double.NaN;
     private volatile double stLat = Double.NaN, stLon = Double.NaN;
     private boolean running = false;
@@ -134,7 +138,10 @@ public class TempService extends Service {
             stopSelf(); // el usuario lo detuvo: no revivir
             return START_NOT_STICKY;
         }
-        if (!goForeground()) {
+        // En las actualizaciones automáticas no se vuelve a pasar a primer plano: desde segundo plano
+        // Android podría no permitir el tipo "ubicación" y la app se quedaría sin acceso a ella.
+        boolean autoTick = running && ACTION_TICK.equals(action);
+        if (!autoTick && !goForeground()) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -142,6 +149,7 @@ public class TempService extends Service {
         if (running && ACTION_REPOST.equals(action)) {
             return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
         }
+        if (running && ACTION_REFRESH.equals(action)) startLocationUpdates();
         if (running && (ACTION_REFRESH.equals(action) || ACTION_TICK.equals(action))) {
             worker.post(this::update);
             return START_STICKY;
@@ -195,12 +203,14 @@ public class TempService extends Service {
     private void startLocationUpdates() {
         if (!hasLocationPermission()) return;
         lm.removeUpdates(listener);
-        String[] providers = {LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER};
+        String[] providers = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                ? new String[]{LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}
+                : new String[]{LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER};
         boolean any = false;
         for (String prov : providers) {
             try {
                 if (lm.getAllProviders().contains(prov)) {
-                    lm.requestLocationUpdates(prov, 5 * 60_000L, 300f, listener, Looper.getMainLooper());
+                    lm.requestLocationUpdates(prov, 2 * 60_000L, 50f, listener, Looper.getMainLooper());
                     if (!LocationManager.PASSIVE_PROVIDER.equals(prov)) any = true;
                 }
             } catch (Exception ignored) {}
@@ -216,7 +226,41 @@ public class TempService extends Service {
     }
 
     @SuppressWarnings("MissingPermission")
+    /**
+     * Pide una posición nueva en el momento (hasta 20 s). Sin esto, Android puede pasar mucho rato
+     * sin dar posiciones a una app en segundo plano y se seguiría usando una antigua.
+     */
+    @SuppressWarnings("MissingPermission")
+    private Location freshLocation() {
+        if (!hasLocationPermission() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        List<String> all = lm.getAllProviders();
+        String prov = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && all.contains(LocationManager.FUSED_PROVIDER)) {
+            prov = LocationManager.FUSED_PROVIDER;
+        } else if (all.contains(LocationManager.NETWORK_PROVIDER) && lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            prov = LocationManager.NETWORK_PROVIDER;
+        } else if (all.contains(LocationManager.GPS_PROVIDER) && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            prov = LocationManager.GPS_PROVIDER;
+        }
+        if (prov == null) return null;
+        final Location[] out = new Location[1];
+        final CountDownLatch latch = new CountDownLatch(1);
+        CancellationSignal cancel = new CancellationSignal();
+        try {
+            lm.getCurrentLocation(prov, cancel, getMainExecutor(), loc -> {
+                out[0] = loc;
+                latch.countDown();
+            });
+            if (!latch.await(20, TimeUnit.SECONDS)) cancel.cancel();
+        } catch (Exception e) {
+            cancel.cancel();
+        }
+        return out[0];
+    }
+
     private Location bestLocation() {
+        Location fresh = freshLocation();
+        if (fresh != null) lastLocation = fresh;
         Location best = lastLocation;
         if (hasLocationPermission()) for (String prov : lm.getAllProviders()) {
             try {
@@ -258,6 +302,11 @@ public class TempService extends Service {
     private long doUpdate() {
         try {
             Location loc = bestLocation();
+            if (loc != null) {
+                myLocInfo = "Tu posición: " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(
+                        loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis()))
+                        + ("saved".equals(loc.getProvider()) ? " (guardada; abre la app para actualizarla)" : "");
+            }
             if (loc == null) {
                 show(lastTempText, "Esperando ubicación…", null);
                 return nextRetry();
@@ -288,6 +337,7 @@ public class TempService extends Service {
             if (s.altitude != Integer.MIN_VALUE) big.append(" · Altitud: ").append(s.altitude).append(" m");
             String checked = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
             big.append('\n').append("Dato de la estación: ").append(time).append(" · Comprobado: ").append(checked);
+            if (myLocInfo != null) big.append('\n').append(myLocInfo);
             long ageMin = (System.currentTimeMillis() / 1000 - s.timestamp) / 60;
             if (ageMin >= 30) big.append(" (la estación lleva ").append(ageMin).append(" min sin enviar datos)");
             big.append('\n').append(String.format(Locale.US, "Coordenadas: %.4f, %.4f", s.lat, s.lon));
