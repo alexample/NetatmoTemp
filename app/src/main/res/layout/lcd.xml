@@ -12,6 +12,6 @@
         android:layout_height="wrap_content"
         android:autoStart="true"
         android:flipInterval="3000"
-        android:inAnimation="@android:anim/fade_in"
-        android:outAnimation="@android:anim/fade_out" />
+        android:inAnimation="@anim/lcd_in"
+        android:outAnimation="@anim/lcd_out" />
 </FrameLayout>

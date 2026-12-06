@@ -348,6 +348,8 @@ public class TempService extends Service {
             lcdDistance = s.distanceM;
             lcdPressure = s.pressure;
             lcdWind = s.windStrength;
+            lcdGust = s.gustStrength;
+            lcdRain60 = s.rain60;
             lcdWindDir = Double.isNaN(s.windAngle) ? "" : compass(s.windAngle);
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
@@ -477,7 +479,20 @@ public class TempService extends Service {
             if (fc != null) frames.add(new String[]{"#chart"});
             if (!Double.isNaN(lcdHumidity)) frames.add(new String[]{"HUMEDAD", String.format(l, "%.0f%%", lcdHumidity), ""});
             if (!Double.isNaN(lcdPressure)) frames.add(new String[]{"PRESION HPA", String.format(l, "%.0f", lcdPressure), ""});
-            else if (!Double.isNaN(lcdWind)) frames.add(new String[]{"VIENTO " + lcdWindDir, String.format(l, "%.0f KM/H", lcdWind), ""});
+            // Viento: el de la estación si lo mide; si no, el de Open-Meteo para tu zona.
+            double wind = lcdWind, gust = lcdGust;
+            String wdir = lcdWindDir;
+            if (Double.isNaN(wind) && fc != null) {
+                wind = fc.curWind; gust = fc.curGust;
+                wdir = Double.isNaN(fc.curWindDir) ? "" : compass(fc.curWindDir);
+            }
+            if (!Double.isNaN(wind)) {
+                frames.add(new String[]{("VIENTO " + wdir).trim(), String.format(l, "%.0f KM/H", wind), ""});
+                if (!Double.isNaN(gust)) frames.add(new String[]{"RACHAS", String.format(l, "%.0f KM/H", gust), ""});
+            }
+            // Lluvia de la última hora: la de la estación si tiene pluviómetro; si no, Open-Meteo.
+            double rain = !Double.isNaN(lcdRain60) ? lcdRain60 : (fc != null ? fc.curPrecip : Double.NaN);
+            if (!Double.isNaN(rain)) frames.add(new String[]{"LLUVIA 1 HORA", String.format(l, "%.1f MM", rain), ""});
             if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
             double battery = freshnessLevel();
             for (String[] f : frames) {
@@ -715,7 +730,7 @@ public class TempService extends Service {
     private volatile String lcdStreet = "";
     private volatile double lcdHumidity = Double.NaN;
     private volatile float lcdDistance = Float.NaN;
-    private volatile double lcdPressure = Double.NaN, lcdWind = Double.NaN;
+    private volatile double lcdPressure = Double.NaN, lcdWind = Double.NaN, lcdGust = Double.NaN, lcdRain60 = Double.NaN;
     private volatile String lcdWindDir = "", lcdTime = "";
     private volatile long lcdDataTs = 0;
 
@@ -932,9 +947,9 @@ public class TempService extends Service {
         return lcdRender(ink);
     }
 
-    /** Amplía x4 con luz de fondo verde lima, sombra tenue y rejilla casi invisible. */
+    /** Amplía x3 con luz de fondo verde lima, sombra tenue y rejilla casi invisible. */
     private static Bitmap lcdRender(float[] ink) {
-        final int W = LW, H = LH, K = 4;
+        final int W = LW, H = LH, K = 3; // x3: caben hasta 8 pantallas en la notificación
         final int BW = W * K, BH = H * K;
         final int bgR = 0xBE, bgG = 0xE4, bgB = 0x7E, inkR = 0x24, inkG = 0x30, inkB = 0x18;
         int[] out = new int[BW * BH];

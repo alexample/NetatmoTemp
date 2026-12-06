@@ -133,6 +133,13 @@ public class MainActivity extends Activity {
                 + "actualizándose con la pantalla apagada.");
         root.addView(note);
 
+        TextView ver = new TextView(this);
+        ver.setPadding(0, pad, 0, 0);
+        try {
+            ver.setText("Versión " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+        } catch (Exception ignored) {}
+        root.addView(ver);
+
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
