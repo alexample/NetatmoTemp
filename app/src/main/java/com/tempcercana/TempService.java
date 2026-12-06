@@ -80,8 +80,15 @@ public class TempService extends Service {
     private void scheduleNext(long delayMs) {
         AlarmManager am = getSystemService(AlarmManager.class);
         am.cancel(tickIntent());
-        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + delayMs, tickIntent());
+        long at = SystemClock.elapsedRealtime() + delayMs;
+        // Alarma exacta: el aviso normal puede llegar hasta un 75 % tarde (10 min -> ~17 min).
+        boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+        try {
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, tickIntent());
+            else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, tickIntent());
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, tickIntent());
+        }
     }
 
     private long nextRetry() {
