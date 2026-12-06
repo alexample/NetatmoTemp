@@ -385,6 +385,7 @@ public class TempService extends Service {
             stLon = s.lon;
             lastBig = big.toString();
             publishShortcut(lastTempText);
+            refreshForecast(loc); // antes de mostrar, para que el icono y la gráfica salgan ya
             show(lastTempText, title, text);
             goodTitle = title;
             goodText = text;
@@ -469,15 +470,20 @@ public class TempService extends Service {
             // Pantallas que se alternan cada 3 s: temperatura, humedad, presión o viento, y hora del dato.
             Locale l = Locale.getDefault();
             List<String[]> frames = new ArrayList<>();
-            frames.add(new String[]{lcdStreet, String.format(l, "%.1f°", lastTempValue), "1"});
+            WeatherClient.Forecast fc = forecast;
+            String icon = fc == null ? null : WeatherClient.icon(fc.code, fc.day);
+            frames.add(new String[]{lcdStreet, String.format(l, "%.1f°", lastTempValue), "1", icon});
+            if (fc != null) frames.add(new String[]{"#chart"});
             if (!Double.isNaN(lcdHumidity)) frames.add(new String[]{"HUMEDAD", String.format(l, "%.0f%%", lcdHumidity), ""});
             if (!Double.isNaN(lcdPressure)) frames.add(new String[]{"PRESION HPA", String.format(l, "%.0f", lcdPressure), ""});
             else if (!Double.isNaN(lcdWind)) frames.add(new String[]{"VIENTO " + lcdWindDir, String.format(l, "%.0f KM/H", lcdWind), ""});
             if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
             for (String[] f : frames) {
                 RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
-                fr.setImageViewBitmap(R.id.lcd, lcdBitmap(f[0], f[1], lcdHumidity, lcdDistance,
-                        env && !f[2].isEmpty()));
+                Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, lcdHumidity, lcdDistance)
+                        : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, lcdHumidity, lcdDistance,
+                        env && !f[2].isEmpty());
+                fr.setImageViewBitmap(R.id.lcd, bmp);
                 rv.addView(R.id.flipper, fr);
             }
             b.setStyle(new Notification.DecoratedCustomViewStyle());
@@ -687,6 +693,22 @@ public class TempService extends Service {
 
     static final String SHORTCUT_ID = "temp_conv";
 
+    // --- Previsión (Open-Meteo) para el icono del tiempo y la gráfica ---
+    private volatile WeatherClient.Forecast forecast = null;
+
+    /** Pide la previsión si no hay, si tiene más de 30 min o si te has movido más de 3 km. */
+    private void refreshForecast(Location loc) {
+        if (!retroLcd()) return;
+        WeatherClient.Forecast f = forecast;
+        float[] d = new float[1];
+        if (f != null) Location.distanceBetween(f.lat, f.lon, loc.getLatitude(), loc.getLongitude(), d);
+        if (f == null || System.currentTimeMillis() - f.fetchedAt > 30 * 60_000L || d[0] > 3000) {
+            try {
+                forecast = WeatherClient.fetch(loc.getLatitude(), loc.getLongitude());
+            } catch (Exception ignored) {}
+        }
+    }
+
     // --- Pantalla LCD retro ---
     private volatile String lcdStreet = "";
     private volatile double lcdHumidity = Double.NaN;
@@ -768,14 +790,54 @@ public class TempService extends Service {
      * cobertura a la izquierda (cercanía de la estación), batería a la derecha (humedad),
      * calle arriba, temperatura grande en el centro y sobre abajo (parte reciente).
      */
-    static Bitmap lcdBitmap(String top, String bigText, double humidity, float distance, boolean envelope) {
-        final int W = LW, H = LH, K = 4; // x4 para que varias pantallas quepan en la notificación
-        float[] ink = new float[W * H];
+    private static final String[] ICON_NAMES = {"clear_d","clear_n","partly_d","partly_n","cloud","fog","drizzle","rain","snow","storm"};
+    private static final String[][] ICONS = {
+            {"......#......",".#....#....#.","..#.......#..",".....###.....","....#####....","...#######...","##.#######.##","...#######...","....#####....",".....###.....","..#.......#..",".#....#....#.","......#......"},
+            {".....###.....","...###.......","..###........",".###.........",".##..........","###..........","###..........","###..........",".###.......#.",".####....###.","..#########..","....#####....","............."},
+            {"...#.........",".#...#.......","..###........","#.###.#......","..###........",".#...........","......####...","..###.#####..",".###########.","#############","#############",".###########.","............."},
+            {"...###.......","..##.........",".##..........",".##..........",".##..........","..##.........","......####...","..###.#####..",".###########.","#############","#############",".###########.","............."},
+            {".............",".............",".............",".............","......####...","..###.#####..",".###########.","#############","#############",".###########.",".............",".............","............."},
+            {".............",".............",".##.####.###.",".............",".............",".####.####...",".............",".............","...####.####.",".............",".............",".###.####.##.","............."},
+            {"......####...","..###.#####..",".###########.","#############","#############",".###########.",".............",".............","..#...#...#..",".............",".............","....#...#....","............."},
+            {"......####...","..###.#####..",".###########.","#############","#############",".###########.",".............","...#...#...#.","..#...#...#..",".............",".....#...#...","....#...#....","............."},
+            {"......####...","..###.#####..",".###########.","#############","#############",".###########.",".............",".............","..#...#...#..",".###.....###.","..#...#...#..","......#......",".....###....."},
+            {"......####...","..###.#####..",".###########.","#############","#############",".###########.",".......#.....","......#......",".....####....",".......#.....","......#......",".....#.......","....#........"}};
 
+    private static final String[] DIG3 = {
+            "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
+            "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111"};
+
+    /** Números diminutos de 3x5 para las etiquetas de la gráfica. */
+    private static void lcdTiny(float[] ink, String s, int x, int y) {
+        for (char ch : s.toCharArray()) {
+            String g = ch == '-' ? "000000111000000" : (ch >= '0' && ch <= '9' ? DIG3[ch - '0'] : null);
+            if (g != null)
+                for (int i = 0; i < 15; i++)
+                    if (g.charAt(i) == '1') {
+                        int px = x + i % 3, py = y + i / 3;
+                        if (px >= 0 && px < LW && py >= 0 && py < LH) ink[py * LW + px] = 0.9f;
+                    }
+            x += 4;
+        }
+    }
+
+    private static int tinyWidth(String s) { return s.length() * 4 - 1; }
+
+    private static void lcdLine(float[] ink, int x0, int y0, int x1, int y1) {
+        int dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, e = dx + dy;
+        while (true) {
+            if (x0 >= 0 && x0 < LW && y0 >= 0 && y0 < LH) ink[y0 * LW + x0] = 0.9f;
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = 2 * e;
+            if (e2 >= dy) { e += dy; x0 += sx; }
+            if (e2 <= dx) { e += dx; y0 += sy; }
+        }
+    }
+
+    /** Cobertura (cercanía de la estación) y batería (humedad), comunes a todas las pantallas. */
+    private static void lcdBase(float[] ink, double humidity, float distance, boolean envelope) {
         int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
                 : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
-        // Cobertura como en el original: columna de 7 rayas pegadas que se estrechan hacia abajo;
-        // solo se ven las encendidas, desde abajo hacia arriba.
         int lit = Math.round(bars * 7 / 5f);
         for (int i = 0; i < 7; i++) {
             if (i < 7 - lit) continue;
@@ -793,16 +855,73 @@ public class TempService extends Service {
             lcdRect(ink, 46, 33, 53, 33, 0.9f); lcdRect(ink, 46, 38, 53, 38, 0.9f);
             lcdRect(ink, 46, 33, 46, 38, 0.9f); lcdRect(ink, 53, 33, 53, 38, 0.9f);
             int[][] v = {{47, 34}, {48, 35}, {49, 36}, {50, 36}, {51, 35}, {52, 34}};
-            for (int[] q : v) ink[q[1] * W + q[0]] = 0.9f;
+            for (int[] q : v) ink[q[1] * LW + q[0]] = 0.9f;
         }
+    }
 
+    private static void lcdTop(float[] ink, String top, int y) {
         String l1 = lcdText(top);
         while (!l1.isEmpty() && lcdWidth(l1, 1) > 72) l1 = l1.substring(0, l1.length() - 1);
-        lcdDraw(ink, l1.trim(), W / 2, 4, 1);
-        String l2 = lcdText(bigText.replace('.', ','));
-        int sc = lcdWidth(l2, 2) <= 80 ? 2 : 1;
-        lcdDraw(ink, l2, W / 2, sc == 2 ? 14 : 18, sc);
+        lcdDraw(ink, l1.trim(), LW / 2, y, 1);
+    }
 
+    /** Pantalla de dos líneas; si hay icono del tiempo, va a la izquierda del dato grande. */
+    static Bitmap lcdBitmap(String top, String bigText, String icon, double humidity, float distance, boolean envelope) {
+        float[] ink = new float[LW * LH];
+        lcdBase(ink, humidity, distance, envelope);
+        lcdTop(ink, top, 4);
+        String l2 = lcdText(bigText.replace('.', ','));
+        int idx = -1;
+        for (int i = 0; icon != null && i < ICON_NAMES.length; i++) if (ICON_NAMES[i].equals(icon)) idx = i;
+        int cx = LW / 2, maxW = 80;
+        if (idx >= 0) {
+            String[] g = ICONS[idx];
+            for (int y = 0; y < g.length; y++)
+                for (int x = 0; x < g[y].length(); x++)
+                    if (g[y].charAt(x) == '#') ink[(14 + y) * LW + 13 + x] = 0.9f;
+            cx = 57;
+            maxW = 58;
+        }
+        int sc = lcdWidth(l2, 2) <= maxW ? 2 : 1;
+        lcdDraw(ink, l2, cx, sc == 2 ? 14 : 18, sc);
+        return lcdRender(ink);
+    }
+
+    /** Gráfica de previsión: temperatura por horas (línea) y probabilidad de lluvia (barras abajo). */
+    static Bitmap lcdChart(WeatherClient.Forecast f, double humidity, float distance) {
+        float[] ink = new float[LW * LH];
+        lcdBase(ink, humidity, distance, false);
+        lcdTop(ink, "PREVISION", 1);
+        int n = f.temps.length;
+        double tmin = Double.MAX_VALUE, tmax = -Double.MAX_VALUE;
+        for (double t : f.temps) if (!Double.isNaN(t)) { tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); }
+        if (n < 2 || tmin > tmax) return lcdRender(ink);
+        final int x0 = 24, x1 = 85, y0 = 10, y1 = 23;
+        double span = Math.max(1, tmax - tmin);
+        String smax = String.valueOf(Math.round(tmax)), smin = String.valueOf(Math.round(tmin));
+        lcdTiny(ink, smax, 22 - tinyWidth(smax), y0);
+        lcdTiny(ink, smin, 22 - tinyWidth(smin), y1 - 4);
+        int[] px = new int[n], py = new int[n];
+        for (int i = 0; i < n; i++) {
+            double t = Double.isNaN(f.temps[i]) ? tmin : f.temps[i];
+            px[i] = Math.round(x0 + i * (x1 - x0) / (float) (n - 1));
+            py[i] = (int) Math.round(y1 - (t - tmin) / span * (y1 - y0));
+            int h = Math.round(f.probs[i] / 100f * 5);
+            for (int yy = 31 - h; yy < 31; yy++) for (int xx = px[i] - 1; xx <= px[i] + 1; xx++) ink[yy * LW + xx] = 0.9f;
+        }
+        for (int i = 0; i + 1 < n; i++) lcdLine(ink, px[i], py[i], px[i + 1], py[i + 1]);
+        for (int i = 0; i < n; i += 3) lcdRect(ink, px[i], py[i], Math.min(LW - 1, px[i] + 1), Math.min(LH - 1, py[i] + 1), 0.9f);
+        for (int xx = x0 - 1; xx <= x1 + 1; xx += 2) ink[30 * LW + xx] = 0.9f;
+        for (int i = 0; i < n; i += 3) {
+            String h = String.valueOf(f.hours[i]);
+            lcdTiny(ink, h, px[i] - tinyWidth(h) / 2, 34);
+        }
+        return lcdRender(ink);
+    }
+
+    /** Amplía x4 con luz de fondo verde lima, sombra tenue y rejilla casi invisible. */
+    private static Bitmap lcdRender(float[] ink) {
+        final int W = LW, H = LH, K = 4;
         final int BW = W * K, BH = H * K;
         final int bgR = 0xBE, bgG = 0xE4, bgB = 0x7E, inkR = 0x24, inkG = 0x30, inkB = 0x18;
         int[] out = new int[BW * BH];
