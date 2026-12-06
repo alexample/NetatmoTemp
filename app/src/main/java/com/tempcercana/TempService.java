@@ -62,6 +62,33 @@ public class TempService extends Service {
 
     private final LocationListener listener = loc -> lastLocation = loc;
 
+    // --- Reintentos tras un error: 30 s, 1 min, 2 min, 4 min… hasta el intervalo normal ---
+    private static final long RETRY_FIRST_MS = 30_000L;
+    private long retryDelay = RETRY_FIRST_MS;
+    private volatile String goodTitle = null, goodText = null;
+    private final Runnable retry = () -> worker.post(this::update);
+
+    private void onSuccess() {
+        main.post(() -> {
+            main.removeCallbacks(retry);
+            retryDelay = RETRY_FIRST_MS;
+        });
+    }
+
+    private void scheduleRetry() {
+        main.post(() -> {
+            main.removeCallbacks(retry);
+            main.postDelayed(retry, retryDelay);
+            retryDelay = Math.min(retryDelay * 2, intervalMs());
+        });
+    }
+
+    /** Errores de credenciales: reintentar enseguida no sirve, hay que corregirlas. */
+    private static boolean isAuthError(Exception e) {
+        String m = String.valueOf(e.getMessage());
+        return m.contains("invalid_grant") || m.contains("invalid_client") || m.contains("Faltan credenciales");
+    }
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             worker.post(TempService.this::update);
@@ -211,6 +238,7 @@ public class TempService extends Service {
             Location loc = bestLocation();
             if (loc == null) {
                 show(lastTempText, "Esperando ubicación…", null);
+                scheduleRetry();
                 return;
             }
             NetatmoClient.Station s = NetatmoClient.nearest(this, loc.getLatitude(), loc.getLongitude());
@@ -245,10 +273,24 @@ public class TempService extends Service {
             lastBig = big.toString();
             publishShortcut(lastTempText);
             show(lastTempText, title, text);
+            goodTitle = title;
+            goodText = text;
+            onSuccess();
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
         } catch (Exception e) {
-            lastBig = null;
-            show(lastTempText, "Error al actualizar", e.getMessage());
+            if (isAuthError(e)) {
+                lastBig = null;
+                show(lastTempText, "Error de credenciales", e.getMessage() + " · genera un refresh token nuevo");
+                return; // se volverá a intentar en la siguiente actualización normal
+            }
+            if (goodTitle != null) {
+                // Mantener el último dato bueno mientras se reintenta.
+                show(lastTempText, goodTitle, goodText + " · reintentando…");
+            } else {
+                lastBig = null;
+                show(lastTempText, "Error al actualizar · reintentando…", e.getMessage());
+            }
+            scheduleRetry();
         }
     }
 
@@ -565,6 +607,7 @@ public class TempService extends Service {
     @Override
     public void onDestroy() {
         main.removeCallbacks(tick);
+        main.removeCallbacks(retry);
         try { lm.removeUpdates(listener); } catch (Exception ignored) {}
         workerThread.quitSafely();
         super.onDestroy();
