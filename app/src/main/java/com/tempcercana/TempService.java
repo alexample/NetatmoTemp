@@ -349,7 +349,6 @@ public class TempService extends Service {
             lcdPressure = s.pressure;
             lcdWind = s.windStrength;
             lcdWindDir = Double.isNaN(s.windAngle) ? "" : compass(s.windAngle);
-            lcdTime = time;
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
@@ -364,6 +363,7 @@ public class TempService extends Service {
                     ? String.format(Locale.getDefault(), "%.0f m", s.distanceM)
                     : String.format(Locale.getDefault(), "%.1f km", s.distanceM / 1000f);
             String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(s.timestamp * 1000));
+            lcdTime = time;
             String text = (place.isEmpty() ? "Estación" : place) + " · a " + dist + " · " + time;
             StringBuilder big = new StringBuilder();
             big.append("Ubicación: ").append(addr.length() > 0 ? addr : "desconocida").append('\n');
