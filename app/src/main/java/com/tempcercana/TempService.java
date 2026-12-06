@@ -225,7 +225,6 @@ public class TempService extends Service {
         }
     }
 
-    @SuppressWarnings("MissingPermission")
     /**
      * Pide una posición nueva en el momento (hasta 20 s). Sin esto, Android puede pasar mucho rato
      * sin dar posiciones a una app en segundo plano y se seguiría usando una antigua.
@@ -258,6 +257,7 @@ public class TempService extends Service {
         return out[0];
     }
 
+    @SuppressWarnings("MissingPermission")
     private Location bestLocation() {
         Location fresh = freshLocation();
         if (fresh != null) lastLocation = fresh;
