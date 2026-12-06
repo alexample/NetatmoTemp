@@ -458,7 +458,10 @@ public class TempService extends Service {
         if (retroLcd() && details && !Double.isNaN(lastTempValue)) {
             // Pantalla LCD retro al desplegar: dos líneas (calle y temperatura) + barras y batería.
             RemoteViews rv = new RemoteViews(getPackageName(), R.layout.lcd);
-            rv.setImageViewBitmap(R.id.lcd, lcdBitmap(lcdStreet, lastTempValue, lcdHumidity, lcdDistance));
+            SharedPreferences pr = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+            boolean env = pr.getInt("report_min", 60) > 0
+                    && System.currentTimeMillis() - pr.getLong("last_report", 0) < 30 * 60_000L;
+            rv.setImageViewBitmap(R.id.lcd, lcdBitmap(lcdStreet, lastTempValue, lcdHumidity, lcdDistance, env));
             b.setStyle(new Notification.DecoratedCustomViewStyle());
             b.setCustomBigContentView(rv);
         } else if (asConversation()) {
@@ -676,68 +679,97 @@ public class TempService extends Service {
     }
 
     /**
-     * Dibuja una pantalla de móvil antiguo: se pinta a baja resolución sin suavizado y se amplía
-     * sin filtrar para que se vean los "píxeles" del LCD, con la rejilla entre ellos.
+     * Pantalla al estilo de los móviles de finales de los 90 (LCD verde retroiluminado):
+     * barras de cobertura a la izquierda (cercanía de la estación), batería a la derecha (humedad),
+     * nombre arriba (calle), dato grande en el centro (temperatura) y sobre abajo (parte reciente).
+     * Se dibuja a 100x40 "píxeles" y se amplía x6 sin suavizado, con rejilla, sombra y luz de fondo.
      */
-    static Bitmap lcdBitmap(String street, double temp, double humidity, float distance) {
-        final int W = 120, H = 44, K = 5;
-        final int ink = 0xFF27331F;
+    static Bitmap lcdBitmap(String street, double temp, double humidity, float distance, boolean envelope) {
+        final int W = 100, H = 40, K = 6;
         Bitmap small = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(small);
-        c.drawColor(0xFF9DB57F);
         Paint p = new Paint();
         p.setAntiAlias(false);
-        p.setColor(ink);
+        p.setColor(Color.BLACK);
 
-        // Barras de "cobertura" a la izquierda = cercanía de la estación.
+        // Cobertura: columna ligeramente inclinada de 5 rayas; encendidas según la cercanía.
         int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
                 : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
         for (int i = 0; i < 5; i++) {
-            int y = 8 + i * 5;
-            int w = 2 + (4 - i);          // la de arriba más larga, como en los móviles antiguos
-            p.setColor(i >= 5 - bars ? ink : 0x2027331F);
-            c.drawRect(3, y, 3 + w, y + 3, p);
+            int x = 2 + i / 2, y = 7 + i * 4;
+            p.setColor(i >= 5 - bars ? Color.BLACK : 0x28000000);
+            c.drawRect(x, y, x + 5, y + 2, p);
         }
-        // "Batería" a la derecha = humedad.
-        p.setColor(ink);
+        // Batería: humedad (cada raya, un 20 %).
+        p.setColor(Color.BLACK);
         p.setStyle(Paint.Style.STROKE);
-        c.drawRect(108, 10, 115, 33, p);
+        p.setStrokeWidth(0);
+        c.drawRect(90.5f, 8.5f, 96.5f, 30.5f, p);
         p.setStyle(Paint.Style.FILL);
-        c.drawRect(110, 8, 113, 10, p);
+        c.drawRect(92, 6, 95, 8, p);
         if (!Double.isNaN(humidity)) {
             int levels = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 20.0);
-            for (int i = 0; i < levels; i++) {
-                int y = 30 - i * 4;
-                c.drawRect(110, y, 114, y + 2, p);
-            }
+            for (int i = 0; i < levels; i++) c.drawRect(92, 27 - i * 4, 95, 30 - i * 4, p);
+        }
+        // Sobre: hay un parte meteorológico reciente.
+        if (envelope) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawRect(46.5f, 32.5f, 53.5f, 37.5f, p);
+            c.drawLine(46.5f, 32.5f, 50f, 35.5f, p);
+            c.drawLine(50f, 35.5f, 53.5f, 32.5f, p);
+            p.setStyle(Paint.Style.FILL);
         }
 
-        // Línea 1: la calle, pequeña.
-        Paint t1 = new Paint();
-        t1.setAntiAlias(false);
-        t1.setColor(ink);
-        t1.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        t1.setTextSize(9);
+        Typeface tf = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+        // Línea 1: la calle, abreviada como en una agenda de móvil.
+        Paint t1 = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t1.setColor(Color.BLACK);
+        t1.setTypeface(tf);
+        t1.setTextSize(9.5f);
         t1.setTextAlign(Paint.Align.CENTER);
-        String line1 = street == null ? "" : street;
-        while (line1.length() > 1 && t1.measureText(line1) > 92) line1 = line1.substring(0, line1.length() - 1);
-        if (street != null && !line1.equals(street)) line1 = line1.trim() + ".";
-        c.drawText(line1, W / 2f, 11, t1);
-
+        String line1 = street == null ? "" : street
+                .replace("Calle ", "C/ ").replace("Avenida ", "Av. ").replace("Plaza ", "Pl. ")
+                .replace("Paseo ", "Pº ").replace("Carretera ", "Ctra. ").replace("Camino ", "Cno. ");
+        while (line1.length() > 1 && t1.measureText(line1) > 76) line1 = line1.substring(0, line1.length() - 1);
+        c.drawText(line1.trim(), W / 2f, 12, t1);
         // Línea 2: la temperatura, grande.
         Paint t2 = new Paint(t1);
-        t2.setTextSize(25);
+        t2.setTextSize(18);
         String line2 = String.format(Locale.getDefault(), "%.1f°C", temp);
-        if (t2.measureText(line2) > 96) t2.setTextSize(25 * 96 / t2.measureText(line2));
-        c.drawText(line2, W / 2f, 38, t2);
+        if (t2.measureText(line2) > 76) t2.setTextSize(18 * 76 / t2.measureText(line2));
+        c.drawText(line2, W / 2f, 29, t2);
 
-        // Ampliar sin suavizado y dibujar la rejilla del LCD.
-        Bitmap big = Bitmap.createScaledBitmap(small, W * K, H * K, false).copy(Bitmap.Config.RGB_565, true);
-        Canvas cb = new Canvas(big);
-        Paint grid = new Paint();
-        grid.setColor(0x33B9CFA0);
-        for (int x = 0; x < W * K; x += K) cb.drawLine(x, 0, x, H * K, grid);
-        for (int y = 0; y < H * K; y += K) cb.drawLine(0, y, W * K, y, grid);
+        // Máscara de tinta: umbral sobre el alfa para que queden "píxeles" nítidos.
+        int[] src = new int[W * H];
+        small.getPixels(src, 0, W, 0, 0, W, H);
+        float[] ink = new float[W * H];
+        for (int i = 0; i < src.length; i++) {
+            int a = src[i] >>> 24;
+            ink[i] = a > 100 ? 0.88f : (a > 20 ? 0.16f : 0f);
+        }
+
+        // Ampliación con luz de fondo (más clara en el centro), sombra del cristal y rejilla.
+        final int BW = W * K, BH = H * K;
+        final int bgR = 0x7C, bgG = 0xB4, bgB = 0x86, inkR = 0x1D, inkG = 0x2E, inkB = 0x22;
+        int[] out = new int[BW * BH];
+        for (int y = 0; y < BH; y++) {
+            float dy = (y - BH / 2f) / (BH / 2f);
+            for (int x = 0; x < BW; x++) {
+                float dx = (x - BW / 2f) / (BW / 2f);
+                float light = 1f - 0.28f * (dx * dx * 0.6f + dy * dy * 0.8f);
+                if (x % K == 0 || y % K == 0) light *= 0.965f;
+                float r = bgR * light, g = bgG * light, b = bgB * light;
+                int sx = (x - 4) / K, sy = (y - 4) / K;           // sombra desplazada
+                if (x >= 4 && y >= 4 && ink[sy * W + sx] >= 0.88f) {
+                    r += (inkR - r) * 0.18f; g += (inkG - g) * 0.18f; b += (inkB - b) * 0.18f;
+                }
+                float k = ink[(y / K) * W + (x / K)];
+                if (k > 0) { r += (inkR - r) * k; g += (inkG - g) * k; b += (inkB - b) * k; }
+                out[y * BW + x] = 0xFF000000 | ((int) r << 16) | ((int) g << 8) | (int) b;
+            }
+        }
+        Bitmap big = Bitmap.createBitmap(BW, BH, Bitmap.Config.RGB_565);
+        big.setPixels(out, 0, BW, 0, 0, BW, BH);
         return big;
     }
 
