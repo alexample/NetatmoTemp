@@ -692,76 +692,80 @@ public class TempService extends Service {
         p.setAntiAlias(false);
         p.setColor(Color.BLACK);
 
-        // Cobertura: columna ligeramente inclinada de 5 rayas; encendidas según la cercanía.
+        // Cobertura: columna de 6 rayas, la de arriba más ancha; encendidas según la cercanía.
         int bars = Float.isNaN(distance) ? 0 : distance < 200 ? 5 : distance < 500 ? 4
                 : distance < 1000 ? 3 : distance < 3000 ? 2 : 1;
-        for (int i = 0; i < 5; i++) {
-            int x = 2 + i / 2, y = 7 + i * 4;
-            p.setColor(i >= 5 - bars ? Color.BLACK : 0x28000000);
-            c.drawRect(x, y, x + 5, y + 2, p);
+        int lit = Math.round(bars * 6 / 5f);
+        for (int i = 0; i < 6; i++) {
+            int y = 6 + i * 4, w = 5 - (i * 3) / 5;
+            p.setColor(i >= 6 - lit ? Color.BLACK : 0x2D000000);
+            c.drawRect(3, y, 3 + w, y + 2, p);
         }
-        // Batería: humedad (cada raya, un 20 %).
+        // Batería: contorno vertical con relleno desde abajo según la humedad.
         p.setColor(Color.BLACK);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(0);
-        c.drawRect(90.5f, 8.5f, 96.5f, 30.5f, p);
+        c.drawRect(90.5f, 9.5f, 95.5f, 30.5f, p);
         p.setStyle(Paint.Style.FILL);
-        c.drawRect(92, 6, 95, 8, p);
+        c.drawRect(91, 7, 95, 9, p);
         if (!Double.isNaN(humidity)) {
-            int levels = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 20.0);
-            for (int i = 0; i < levels; i++) c.drawRect(92, 27 - i * 4, 95, 30 - i * 4, p);
+            float lv = (float) (Math.max(0, Math.min(100, humidity)) / 100.0 * 19);
+            if (lv >= 1) c.drawRect(92, 29 - lv, 94, 29, p);
         }
-        // Sobre: hay un parte meteorológico reciente.
+        // Sobre abajo en el centro: parte meteorológico reciente.
         if (envelope) {
             p.setStyle(Paint.Style.STROKE);
-            c.drawRect(46.5f, 32.5f, 53.5f, 37.5f, p);
-            c.drawLine(46.5f, 32.5f, 50f, 35.5f, p);
-            c.drawLine(50f, 35.5f, 53.5f, 32.5f, p);
+            c.drawRect(46.5f, 33.5f, 53.5f, 38.5f, p);
+            c.drawLine(46.5f, 33.5f, 50f, 36.5f, p);
+            c.drawLine(50f, 36.5f, 53.5f, 33.5f, p);
             p.setStyle(Paint.Style.FILL);
         }
 
-        Typeface tf = Typeface.create("sans-serif-condensed", Typeface.BOLD);
-        // Línea 1: la calle, abreviada como en una agenda de móvil.
+        // Línea 1: la calle en negrita, como el nombre del operador.
         Paint t1 = new Paint(Paint.ANTI_ALIAS_FLAG);
         t1.setColor(Color.BLACK);
-        t1.setTypeface(tf);
-        t1.setTextSize(9.5f);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextSize(9);
         t1.setTextAlign(Paint.Align.CENTER);
         String line1 = street == null ? "" : street
                 .replace("Calle ", "C/ ").replace("Avenida ", "Av. ").replace("Plaza ", "Pl. ")
                 .replace("Paseo ", "Pº ").replace("Carretera ", "Ctra. ").replace("Camino ", "Cno. ");
         while (line1.length() > 1 && t1.measureText(line1) > 76) line1 = line1.substring(0, line1.length() - 1);
         c.drawText(line1.trim(), W / 2f, 12, t1);
-        // Línea 2: la temperatura, grande.
-        Paint t2 = new Paint(t1);
-        t2.setTextSize(18);
-        String line2 = String.format(Locale.getDefault(), "%.1f°C", temp);
-        if (t2.measureText(line2) > 76) t2.setTextSize(18 * 76 / t2.measureText(line2));
-        c.drawText(line2, W / 2f, 29, t2);
+        // Línea 2: la temperatura con cifras altas y estrechas, como la hora del original.
+        Paint t2 = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t2.setColor(Color.BLACK);
+        t2.setTypeface(Typeface.create("sans-serif-condensed", Typeface.NORMAL));
+        t2.setTextAlign(Paint.Align.CENTER);
+        t2.setTextSize(19);
+        t2.setTextScaleX(0.72f);
+        String line2 = String.format(Locale.getDefault(), "%.1f°", temp);
+        if (t2.measureText(line2) > 76) t2.setTextScaleX(0.72f * 76 / t2.measureText(line2));
+        c.drawText(line2, W / 2f, 30, t2);
 
-        // Máscara de tinta: umbral sobre el alfa para que queden "píxeles" nítidos.
+        // Máscara de tinta con umbral para que queden "píxeles" nítidos.
         int[] src = new int[W * H];
         small.getPixels(src, 0, W, 0, 0, W, H);
         float[] ink = new float[W * H];
         for (int i = 0; i < src.length; i++) {
             int a = src[i] >>> 24;
-            ink[i] = a > 100 ? 0.88f : (a > 20 ? 0.16f : 0f);
+            ink[i] = a > 105 ? 0.9f : (a > 30 ? 0.16f : 0f);
         }
 
-        // Ampliación con luz de fondo (más clara en el centro), sombra del cristal y rejilla.
+        // Ampliación: luz de fondo verde lima (más clara en el centro), sombra tenue y rejilla casi invisible.
         final int BW = W * K, BH = H * K;
-        final int bgR = 0x7C, bgG = 0xB4, bgB = 0x86, inkR = 0x1D, inkG = 0x2E, inkB = 0x22;
+        final int bgR = 0xBE, bgG = 0xE4, bgB = 0x7E, inkR = 0x24, inkG = 0x30, inkB = 0x18;
         int[] out = new int[BW * BH];
         for (int y = 0; y < BH; y++) {
             float dy = (y - BH / 2f) / (BH / 2f);
             for (int x = 0; x < BW; x++) {
                 float dx = (x - BW / 2f) / (BW / 2f);
-                float light = 1f - 0.28f * (dx * dx * 0.6f + dy * dy * 0.8f);
-                if (x % K == 0 || y % K == 0) light *= 0.965f;
+                float light = 1f - 0.22f * (dx * dx * 0.6f + dy * dy * 0.8f);
+                if (x % K == 0 || y % K == 0) light *= 0.985f;
                 float r = bgR * light, g = bgG * light, b = bgB * light;
-                int sx = (x - 4) / K, sy = (y - 4) / K;           // sombra desplazada
-                if (x >= 4 && y >= 4 && ink[sy * W + sx] >= 0.88f) {
-                    r += (inkR - r) * 0.18f; g += (inkG - g) * 0.18f; b += (inkB - b) * 0.18f;
+                int sx = (x - 4) / K, sy = (y - 4) / K;
+                if (x >= 4 && y >= 4 && ink[sy * W + sx] >= 0.9f) {
+                    r += (inkR - r) * 0.15f; g += (inkG - g) * 0.15f; b += (inkB - b) * 0.15f;
                 }
                 float k = ink[(y / K) * W + (x / K)];
                 if (k > 0) { r += (inkR - r) * k; g += (inkG - g) * k; b += (inkB - b) * k; }
