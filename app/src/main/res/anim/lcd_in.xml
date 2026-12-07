@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Entra desde la derecha: desplazamiento horizontal como en los menús de los móviles antiguos. -->
+<!-- Entra desde la derecha. Misma duración y curva que la salida para que ambas pantallas se muevan
+     juntas, como una tira continua, arrancando y frenando con suavidad. -->
 <translate xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="450"
+    android:duration="900"
     android:fromXDelta="100%"
     android:toXDelta="0%"
-    android:interpolator="@android:anim/decelerate_interpolator" />
+    android:interpolator="@android:anim/accelerate_decelerate_interpolator" />
