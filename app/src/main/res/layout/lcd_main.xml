@@ -1,22 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pantalla principal: línea de la calle (con desplazamiento si es larga) y debajo el resto. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  Pantalla principal: imagen completa (icono, temperatura, sobre y la línea de la calle vacía)
+  y, encima, la línea de la calle con su desplazamiento. Si la línea tarda en dibujarse durante
+  una animación, debajo se ve la pantalla, nunca un hueco.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical">
-
-    <ViewFlipper
-        android:id="@+id/ticker"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:autoStart="true"
-        android:flipInterval="450" />
+    android:layout_height="wrap_content">
 
     <ImageView
-        android:id="@+id/lcd_main_bottom"
+        android:id="@+id/lcd_main_full"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:adjustViewBounds="true"
         android:scaleType="fitXY"
         android:contentDescription="Temperatura" />
-</LinearLayout>
+
+    <ViewFlipper
+        android:id="@+id/ticker"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:autoStart="true"
+        android:flipInterval="450" />
+</FrameLayout>

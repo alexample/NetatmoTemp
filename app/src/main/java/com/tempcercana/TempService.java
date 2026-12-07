@@ -489,7 +489,8 @@ public class TempService extends Service {
                 .setOngoing(true)
                 // Notificación coloreada de servicio en primer plano: Android la coloca la primera de la lista.
                 .setColorized(true)
-                .setColor(tempColor(lastTempValue))
+                // Con la pantalla retro, marco gris oscuro como la carcasa de un móvil; si no, color según la temperatura.
+                .setColor(retroLcd() ? 0xFF263238 : tempColor(lastTempValue))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -540,7 +541,7 @@ public class TempService extends Service {
             rv.setImageViewBitmap(R.id.lcd_left, Bitmap.createBitmap(main, 0, 0, LCD_MID_X0 * k, main.getHeight()));
             rv.setImageViewBitmap(R.id.lcd_right, Bitmap.createBitmap(main, LCD_MID_X1 * k, 0,
                     (LW - LCD_MID_X1) * k, main.getHeight()));
-            Bitmap mainBottom = Bitmap.createBitmap(main, LCD_MID_X0 * k, splitY, midW, main.getHeight() - splitY);
+            Bitmap mainFull = Bitmap.createBitmap(main, LCD_MID_X0 * k, 0, midW, main.getHeight());
             // Mismo objeto para las repeticiones: Android solo envía una copia de cada imagen.
             java.util.Map<Bitmap, Bitmap> crops = new java.util.IdentityHashMap<>();
             List<Bitmap> strips = new ArrayList<>();
@@ -564,7 +565,7 @@ public class TempService extends Service {
             int slots = Math.max(1, others.size());
             for (int i = 0; i < slots; i++) {
                 RemoteViews mainView = new RemoteViews(getPackageName(), R.layout.lcd_main);
-                mainView.setImageViewBitmap(R.id.lcd_main_bottom, mainBottom);
+                mainView.setImageViewBitmap(R.id.lcd_main_full, mainFull);
                 for (Bitmap st : strips) {
                     RemoteViews sv = new RemoteViews(getPackageName(), R.layout.lcd_strip);
                     sv.setImageViewBitmap(R.id.strip, st);
