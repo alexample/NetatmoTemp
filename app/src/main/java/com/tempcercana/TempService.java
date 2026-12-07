@@ -1174,6 +1174,8 @@ public class TempService extends Service {
                     .setPerson(tempPerson(iconText))
                     .setIcon(Icon.createWithBitmap(avatar(iconText, tempColor(lastTempValue))))
                     .setIntent(new Intent(Intent.ACTION_VIEW, null, this, MainActivity.class))
+                    // Categoría del destino para compartir de shortcuts.xml: requisito de las conversaciones.
+                    .setCategories(java.util.Collections.singleton("com.tempcercana.category.TEMPERATURA"))
                     .build();
             getSystemService(ShortcutManager.class).pushDynamicShortcut(si);
         } catch (Exception ignored) {}
