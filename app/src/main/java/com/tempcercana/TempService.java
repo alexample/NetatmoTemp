@@ -768,7 +768,8 @@ public class TempService extends Service {
         }
         String msg = title + "\n" + (place.isEmpty() ? "" : place + " · ") + "a " + dist + " · " + time;
         Notification.Builder b = new Notification.Builder(this, WATCH_CHANNEL)
-                .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
+                // Icono de reloj (no la temperatura) para que en la barra no salga la temperatura dos veces.
+                .setSmallIcon(Icon.createWithBitmap(watchIcon()))
                 .setContentTitle(title)
                 .setContentText((place.isEmpty() ? "" : place + " · ") + time)
                 .setOnlyAlertOnce(true)
@@ -787,6 +788,26 @@ public class TempService extends Service {
                         .setSummaryText((place.isEmpty() ? "" : place + " · ") + time));
         Notification n = b.build();
         main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
+    }
+
+    /** Pequeño reloj de pulsera blanco para la barra de estado. */
+    private static Bitmap watchIcon() {
+        int n = 96;
+        Bitmap bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        c.drawRoundRect(36, 4, 60, 26, 4, 4, p);    // correa de arriba
+        c.drawRoundRect(36, 70, 60, 92, 4, 4, p);   // correa de abajo
+        c.drawRoundRect(22, 20, 74, 76, 16, 16, p); // caja
+        Paint clear = new Paint(Paint.ANTI_ALIAS_FLAG);
+        clear.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+        c.drawRoundRect(30, 28, 66, 68, 10, 10, clear); // pantalla hueca
+        p.setStrokeWidth(5);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        c.drawLine(48, 48, 48, 36, p);              // agujas
+        c.drawLine(48, 48, 57, 53, p);
+        return bmp;
     }
 
     static final String REPORT_CHANNEL = "report";
