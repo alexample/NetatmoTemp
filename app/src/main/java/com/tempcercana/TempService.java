@@ -1049,12 +1049,14 @@ public class TempService extends Service {
             int y = 8 + i * 3, w = 6 - i * 5 / 6;
             lcdRect(ink, 3, y, 3 + w - 1, y + 1, 0.9f);
         }
-        lcdRect(ink, 88, 9, 96, 9, 0.9f); lcdRect(ink, 88, 30, 96, 30, 0.9f);
-        lcdRect(ink, 88, 9, 88, 30, 0.9f); lcdRect(ink, 96, 9, 96, 30, 0.9f);
-        lcdRect(ink, 90, 7, 94, 8, 0.9f);
+        // Batería como la del original: estrecha, de la misma altura que la columna de cobertura
+        // (filas 8 a 27) y con el saliente arriba. Se rellena desde abajo (0-100).
+        lcdRect(ink, 90, 10, 95, 10, 0.9f); lcdRect(ink, 90, 27, 95, 27, 0.9f);
+        lcdRect(ink, 90, 10, 90, 27, 0.9f); lcdRect(ink, 95, 10, 95, 27, 0.9f);
+        lcdRect(ink, 91, 8, 94, 9, 0.9f);
         if (!Double.isNaN(humidity)) {
-            int lv = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 100.0 * 19);
-            if (lv > 0) lcdRect(ink, 90, 29 - lv + 1, 94, 28, 0.9f);
+            int lv = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 100.0 * 14);
+            if (lv > 0) lcdRect(ink, 92, 25 - lv + 1, 93, 25, 0.9f);
         }
         if (envelope) {
             lcdRect(ink, 46, 33, 53, 33, 0.9f); lcdRect(ink, 46, 38, 53, 38, 0.9f);
