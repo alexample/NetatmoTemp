@@ -498,23 +498,41 @@ public class TempService extends Service {
             if (!Double.isNaN(rain)) frames.add(new String[]{"LLUVIA 1 HORA", String.format(l, "%.1f MM", rain), ""});
             if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
             double battery = freshnessLevel();
-            boolean first = true;
-            for (String[] f : frames) {
-                RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
-                Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, battery, lcdDistance)
-                        : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, battery, lcdDistance,
-                        env && !f[2].isEmpty());
-                // Se corta en tres franjas: cobertura y batería fijas (de la primera), centro desplazable.
-                int k = bmp.getWidth() / LW;
-                if (first) {
-                    rv.setImageViewBitmap(R.id.lcd_left, Bitmap.createBitmap(bmp, 0, 0, LCD_MID_X0 * k, bmp.getHeight()));
-                    rv.setImageViewBitmap(R.id.lcd_right, Bitmap.createBitmap(bmp, LCD_MID_X1 * k, 0,
-                            (LW - LCD_MID_X1) * k, bmp.getHeight()));
-                    first = false;
+            // Pantalla principal (fija ~7 s): la calle en su propia línea, que se desplaza si no cabe,
+            // y debajo icono + temperatura. Después, el resto de pantallas van pasando ~7 s y se vuelve.
+            String[] m = frames.get(0);
+            Bitmap main = lcdBitmap("", m[1], m.length > 3 ? m[3] : null, battery, lcdDistance, env);
+            int k = main.getWidth() / LW, midW = (LCD_MID_X1 - LCD_MID_X0) * k, splitY = LCD_STRIP_H * k;
+            rv.setImageViewBitmap(R.id.lcd_left, Bitmap.createBitmap(main, 0, 0, LCD_MID_X0 * k, main.getHeight()));
+            rv.setImageViewBitmap(R.id.lcd_right, Bitmap.createBitmap(main, LCD_MID_X1 * k, 0,
+                    (LW - LCD_MID_X1) * k, main.getHeight()));
+            RemoteViews mainView = new RemoteViews(getPackageName(), R.layout.lcd_main);
+            mainView.setImageViewBitmap(R.id.lcd_main_bottom,
+                    Bitmap.createBitmap(main, LCD_MID_X0 * k, splitY, midW, main.getHeight() - splitY));
+            // Mismo objeto para las repeticiones de la pausa: Android solo envía una copia de cada imagen.
+            java.util.Map<Bitmap, Bitmap> crops = new java.util.IdentityHashMap<>();
+            for (Bitmap strip : lcdTicker(m[0])) {
+                Bitmap crop = crops.get(strip);
+                if (crop == null) {
+                    crop = Bitmap.createBitmap(strip, LCD_MID_X0 * k, 0, midW, splitY);
+                    crops.put(strip, crop);
                 }
-                bmp = Bitmap.createBitmap(bmp, LCD_MID_X0 * k, 0, (LCD_MID_X1 - LCD_MID_X0) * k, bmp.getHeight());
-                fr.setImageViewBitmap(R.id.lcd, bmp);
-                rv.addView(R.id.flipper, fr);
+                RemoteViews sv = new RemoteViews(getPackageName(), R.layout.lcd_strip);
+                sv.setImageViewBitmap(R.id.strip, crop);
+                mainView.addView(R.id.ticker, sv);
+            }
+            rv.addView(R.id.flipper, mainView);
+
+            if (frames.size() > 1) {
+                RemoteViews others = new RemoteViews(getPackageName(), R.layout.lcd_others);
+                for (String[] f : frames.subList(1, frames.size())) {
+                    RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
+                    Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, battery, lcdDistance)
+                            : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, battery, lcdDistance, false);
+                    fr.setImageViewBitmap(R.id.lcd, Bitmap.createBitmap(bmp, LCD_MID_X0 * k, 0, midW, bmp.getHeight()));
+                    others.addView(R.id.others, fr);
+                }
+                rv.addView(R.id.flipper, others);
             }
             lcdView = rv;
         }
@@ -832,6 +850,47 @@ public class TempService extends Service {
     private static final int LW = 100, LH = 40;
     /** Franja central que se desplaza (columnas 11 a 86); fuera quedan cobertura y batería. */
     private static final int LCD_MID_X0 = 11, LCD_MID_X1 = 87;
+    /** Alto (en puntos) de la línea de la calle, que se desplaza por separado. */
+    private static final int LCD_STRIP_H = 12;
+    /** Ancho visible para la calle (columnas 14 a 85) y máximo de pasos del desplazamiento. */
+    private static final int TICKER_X0 = 14, TICKER_W = 72, TICKER_MAX_FRAMES = 26;
+
+    /**
+     * Línea de la calle. Si cabe, una sola imagen centrada. Si no, varias imágenes que la van
+     * desplazando un carácter cada vez (como un rótulo), con una pausa al principio y al final.
+     */
+    static List<Bitmap> lcdTicker(String street) {
+        List<Bitmap> out = new ArrayList<>();
+        String t = lcdText(street).trim();
+        int w = lcdWidth(t, 1);
+        if (w <= TICKER_W) {
+            float[] ink = new float[LW * LH];
+            lcdDraw(ink, t, LW / 2, 4, 1);
+            out.add(lcdRender(ink));
+            return out;
+        }
+        // Paso de un carácter (6 puntos); si la calle es muy larga, de dos, para no pasar de 12 imágenes.
+        int chars = (int) Math.ceil((w - TICKER_W) / 6.0);
+        int stepPx = 6 * Math.max(1, (int) Math.ceil(chars / 12.0));
+        int steps = (int) Math.ceil((w - TICKER_W) / (double) stepPx);
+        List<Bitmap> uniq = new ArrayList<>();
+        for (int i = 0; i <= steps; i++) {
+            float[] ink = new float[LW * LH];
+            int x0 = TICKER_X0 - Math.min(i * stepPx, w - TICKER_W);
+            lcdDraw(ink, t, x0 + w / 2, 4, 1);
+            // Recortar a la zona visible para que no asome por los lados.
+            for (int y = 0; y < LCD_STRIP_H; y++)
+                for (int x = 0; x < LW; x++)
+                    if (x < TICKER_X0 - 1 || x > TICKER_X0 + TICKER_W) ink[y * LW + x] = 0;
+            uniq.add(lcdRender(ink));
+        }
+        // Pausa: repetir la primera y la última (sin animación entre ellas, así que no se nota).
+        for (int i = 0; i < 4; i++) out.add(uniq.get(0));
+        for (int i = 1; i < uniq.size() - 1; i++) out.add(uniq.get(i));
+        for (int i = 0; i < 4; i++) out.add(uniq.get(uniq.size() - 1));
+        while (out.size() > TICKER_MAX_FRAMES) out.remove(out.size() / 2);
+        return out;
+    }
 
     /** Mayúsculas sin tildes (conservando la Ñ) y abreviaturas, como en la agenda de un móvil antiguo. */
     private static String lcdText(String s) {

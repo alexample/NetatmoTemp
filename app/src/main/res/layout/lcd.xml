@@ -26,7 +26,7 @@
         android:layout_height="wrap_content"
         android:layout_weight="76"
         android:autoStart="true"
-        android:flipInterval="3500"
+        android:flipInterval="7000"
         android:inAnimation="@anim/lcd_in"
         android:outAnimation="@anim/lcd_out" />
 
