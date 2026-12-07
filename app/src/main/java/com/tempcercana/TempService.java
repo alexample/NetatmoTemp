@@ -176,6 +176,14 @@ public class TempService extends Service {
         ch.enableLights(false);
         nm.createNotificationChannel(ch);
         // Canal aparte para el parte periódico: notificación normal (suena según tus ajustes del sistema).
+        // Canal del reloj: notificación normal (no fija) para que Galaxy Wearable/Wear OS la envíe al reloj.
+        // Silenciosa en el móvil; en el reloj avisa según sus propios ajustes.
+        NotificationChannel wch = new NotificationChannel(WATCH_CHANNEL, "Temperatura en el reloj",
+                NotificationManager.IMPORTANCE_DEFAULT);
+        wch.setSound(null, null);
+        wch.enableVibration(false);
+        wch.setShowBadge(false);
+        nm.createNotificationChannel(wch);
         nm.createNotificationChannel(new NotificationChannel(REPORT_CHANNEL, "Parte meteorológico",
                 NotificationManager.IMPORTANCE_DEFAULT));
         publishShortcut("--");
@@ -422,6 +430,7 @@ public class TempService extends Service {
             show(lastTempText, title, text);
             goodTitle = title;
             goodText = text;
+            postWatch(title, place, dist, time);
             broadcast(s, place, dist, time);
             retryDelay = RETRY_FIRST_MS;
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
@@ -743,6 +752,38 @@ public class TempService extends Service {
                 + (Double.isNaN(s.humidity) ? "" : String.format(l, " · %.0f %%", s.humidity))
                 + (place.isEmpty() ? "" : " · " + place));
         try { sendBroadcast(i); } catch (Exception ignored) {}
+    }
+
+    static final String WATCH_CHANNEL = "watch";
+    static final int WATCH_ID = 3;
+
+    /**
+     * Notificación aparte para el reloj (las fijas no se envían a los relojes). Va con formato de chat
+     * del contacto "Temperatura" y se sustituye en cada actualización sin volver a sonar.
+     */
+    private void postWatch(String title, String place, String dist, String time) {
+        if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("watch_notif", false)) {
+            getSystemService(NotificationManager.class).cancel(WATCH_ID);
+            return;
+        }
+        String msg = title + "\n" + (place.isEmpty() ? "" : place + " · ") + "a " + dist + " · " + time;
+        Notification.Builder b = new Notification.Builder(this, WATCH_CHANNEL)
+                .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
+                .setContentTitle(title)
+                .setContentText((place.isEmpty() ? "" : place + " · ") + time)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setContentIntent(PendingIntent.getActivity(this, 7, new Intent(this, MainActivity.class),
+                        PendingIntent.FLAG_IMMUTABLE));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Notification.MessagingStyle ms = new Notification.MessagingStyle(
+                    new Person.Builder().setName("Yo").setKey("me").build());
+            ms.addMessage(new Notification.MessagingStyle.Message(msg, System.currentTimeMillis(), tempPerson(lastTempText)));
+            b.setStyle(ms).setShortcutId(SHORTCUT_ID);
+        }
+        Notification n = b.build();
+        main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
     }
 
     static final String REPORT_CHANNEL = "report";

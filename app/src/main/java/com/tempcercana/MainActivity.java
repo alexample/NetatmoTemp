@@ -33,7 +33,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval, report;
-    private CheckBox asConversation, moveMode, retroLcd;
+    private CheckBox asConversation, moveMode, retroLcd, watchNotif;
     private String shownRefresh = "";
 
     @Override
@@ -74,6 +74,11 @@ public class MainActivity extends Activity {
         moveMode.setText("Modo movimiento: al desplazarte (p. ej. en coche) actualizar cada ~400 m");
         moveMode.setChecked(p.getBoolean("move_mode", true));
         root.addView(moveMode);
+
+        watchNotif = new CheckBox(this);
+        watchNotif.setText("Enviar la temperatura al reloj (notificación aparte, silenciosa en el móvil)");
+        watchNotif.setChecked(p.getBoolean("watch_notif", false));
+        root.addView(watchNotif);
 
         retroLcd = new CheckBox(this);
         retroLcd.setText("Pantalla retro de móvil antiguo al desplegar la notificación");
@@ -178,6 +183,7 @@ public class MainActivity extends Activity {
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 j.put("move_mode", p.getBoolean("move_mode", true));
                 j.put("retro_lcd", p.getBoolean("retro_lcd", true));
+                j.put("watch_notif", p.getBoolean("watch_notif", false));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
                 }
@@ -198,6 +204,7 @@ public class MainActivity extends Activity {
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
                 if (j.has("retro_lcd")) e.putBoolean("retro_lcd", j.optBoolean("retro_lcd", true));
+                if (j.has("watch_notif")) e.putBoolean("watch_notif", j.optBoolean("watch_notif", false));
                 e.commit();
                 Toast.makeText(this, "Configuración importada. Pulsa «Guardar e iniciar»", Toast.LENGTH_LONG).show();
                 recreate(); // recargar los campos con los valores importados
@@ -230,6 +237,7 @@ public class MainActivity extends Activity {
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .putBoolean("move_mode", moveMode.isChecked())
                 .putBoolean("retro_lcd", retroLcd.isChecked())
+                .putBoolean("watch_notif", watchNotif.isChecked())
                 .apply();
     }
 
