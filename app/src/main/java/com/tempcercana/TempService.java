@@ -124,6 +124,31 @@ public class TempService extends Service {
     }
 
     /** Errores de credenciales: reintentar enseguida no sirve, hay que corregirlas. */
+    /** Sin conexión a internet (o la conexión de la app está bloqueada). */
+    private static boolean isNetworkError(Exception e) {
+        Throwable t = e;
+        while (t != null) {
+            if (t instanceof java.net.UnknownHostException || t instanceof java.net.ConnectException
+                    || t instanceof java.net.SocketTimeoutException || t instanceof java.net.NoRouteToHostException) return true;
+            t = t.getCause();
+        }
+        return false;
+    }
+
+    private volatile boolean waitingForNetwork = false;
+
+    /** En cuanto vuelve la conexión, se reintenta sin esperar al siguiente reintento programado. */
+    private final android.net.ConnectivityManager.NetworkCallback netCallback =
+            new android.net.ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(android.net.Network network) {
+                    if (waitingForNetwork && main != null && worker != null) {
+                        waitingForNetwork = false;
+                        main.postDelayed(() -> worker.post(TempService.this::update), 2000);
+                    }
+                }
+            };
+
     private static boolean isAuthError(Exception e) {
         String m = String.valueOf(e.getMessage());
         return m.contains("invalid_grant") || m.contains("invalid_client") || m.contains("Faltan credenciales");
@@ -132,6 +157,9 @@ public class TempService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        try {
+            getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(netCallback);
+        } catch (Exception ignored) {}
         main = new Handler(Looper.getMainLooper());
         workerThread = new HandlerThread("netatmo");
         workerThread.start();
@@ -404,9 +432,15 @@ public class TempService extends Service {
                 show(lastTempText, "Error de credenciales", e.getMessage() + " · genera un refresh token nuevo");
                 return intervalMs(); // reintentar enseguida no sirve
             }
+            boolean net = isNetworkError(e);
+            if (net) waitingForNetwork = true;
             if (goodTitle != null) {
                 // Mantener el último dato bueno mientras se reintenta.
-                show(lastTempText, goodTitle, goodText + " · reintentando…");
+                show(lastTempText, goodTitle, goodText + (net ? " · sin conexión, reintentando…" : " · reintentando…"));
+            } else if (net) {
+                lastBig = null;
+                show(lastTempText, "Sin conexión a internet · reintentando…",
+                        "Se actualizará en cuanto vuelva la conexión");
             } else {
                 lastBig = null;
                 show(lastTempText, "Error al actualizar · reintentando…", e.getMessage());
@@ -1217,6 +1251,9 @@ public class TempService extends Service {
     public void onDestroy() {
         try { getSystemService(AlarmManager.class).cancel(tickIntent()); } catch (Exception ignored) {}
         try { lm.removeUpdates(listener); } catch (Exception ignored) {}
+        try {
+            getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(netCallback);
+        } catch (Exception ignored) {}
         workerThread.quitSafely();
         super.onDestroy();
     }
