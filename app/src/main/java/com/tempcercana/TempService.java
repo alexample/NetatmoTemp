@@ -37,6 +37,8 @@ import android.widget.RemoteViews;
 import android.os.PowerManager;
 import android.os.SystemClock;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.ArrayList;
@@ -559,8 +561,64 @@ public class TempService extends Service {
      * que devuelve el geocodificador a veces está a cientos de metros. Si ninguna está a menos
      * de 150 m, devuelve el barrio.
      */
-    @SuppressWarnings("deprecation")
+    private final java.util.Map<String, String> streetCache = new java.util.HashMap<>();
+
     private String nearestStreet(double lat, double lon, NetatmoClient.Station fillCity) {
+        String key = String.format(Locale.US, "%.4f,%.4f", lat, lon);
+        synchronized (streetCache) {
+            String c = streetCache.get(key);
+            if (c != null) return c;
+        }
+        String st = osmStreet(lat, lon, fillCity);           // trazado real de las calles
+        if (st.isEmpty()) st = geocoderStreet(lat, lon, fillCity); // si falla, el del móvil
+        synchronized (streetCache) {
+            if (streetCache.size() > 50) streetCache.clear();
+            if (!st.isEmpty()) streetCache.put(key, st);
+        }
+        return st;
+    }
+
+    /**
+     * Calle más próxima según OpenStreetMap (Nominatim), que mide la distancia al trazado de la
+     * calle y no al portal más cercano. Uso ligero: una consulta por estación, guardada en caché.
+     */
+    private String osmStreet(double lat, double lon, NetatmoClient.Station fillCity) {
+        HttpURLConnection con = null;
+        try {
+            String url = String.format(Locale.US,
+                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.6f&lon=%.6f&zoom=17&layer=address&accept-language=es",
+                    lat, lon);
+            con = (HttpURLConnection) new URL(url).openConnection();
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(10000);
+            con.setRequestProperty("User-Agent", "NetatmoTemp/1.33 (app Android de uso personal)");
+            if (con.getResponseCode() != 200) return "";
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream is = con.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            }
+            org.json.JSONObject a = new org.json.JSONObject(bos.toString("UTF-8")).optJSONObject("address");
+            if (a == null) return "";
+            if (fillCity != null && fillCity.city.isEmpty()) {
+                fillCity.city = a.optString("city", a.optString("town", a.optString("village", "")));
+            }
+            for (String k : new String[]{"road", "pedestrian", "footway", "residential", "square"}) {
+                String v = a.optString(k, "");
+                if (!v.isEmpty()) return v;
+            }
+            String area = a.optString("neighbourhood", a.optString("suburb", a.optString("quarter", "")));
+            return area.isEmpty() ? "" : "zona de " + area;
+        } catch (Exception e) {
+            return "";
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private String geocoderStreet(double lat, double lon, NetatmoClient.Station fillCity) {
         try {
             if (!Geocoder.isPresent()) return "";
             List<Address> list = new Geocoder(this, Locale.getDefault()).getFromLocation(lat, lon, 8);
@@ -572,11 +630,9 @@ public class TempService extends Service {
                 if (fillCity != null && fillCity.city.isEmpty() && a.getLocality() != null) fillCity.city = a.getLocality();
                 if (area == null && a.getSubLocality() != null) area = a.getSubLocality();
                 if (a.getThoroughfare() == null) continue;
-                float dist = 0;
-                if (a.hasLatitude() && a.hasLongitude()) {
-                    Location.distanceBetween(lat, lon, a.getLatitude(), a.getLongitude(), d);
-                    dist = d[0];
-                }
+                if (!a.hasLatitude() || !a.hasLongitude()) continue; // sin posición no se puede comparar
+                Location.distanceBetween(lat, lon, a.getLatitude(), a.getLongitude(), d);
+                float dist = d[0];
                 if (dist < bestD) { bestD = dist; best = a.getThoroughfare(); }
             }
             if (best != null && bestD <= 150) return best;
