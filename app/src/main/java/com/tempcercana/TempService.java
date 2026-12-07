@@ -777,11 +777,16 @@ public class TempService extends Service {
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setContentIntent(PendingIntent.getActivity(this, 7, new Intent(this, MainActivity.class),
                         PendingIntent.FLAG_IMMUTABLE));
-        // La pantalla retro principal como imagen: el reloj la muestra al abrir la notificación.
+        // Pantalla retro con humedad, viento y presión juntos (la temperatura va en el título).
+        Locale l = Locale.getDefault();
         WeatherClient.Forecast fc = forecast;
-        String icon = fc == null ? null : WeatherClient.icon(fc.code, fc.day);
-        Bitmap lcd = lcdBitmap(lcdStreet, String.format(Locale.getDefault(), "%.1f°", lastTempValue),
-                icon, freshnessLevel(), lcdDistance, false);
+        double wind = lcdWind;
+        if (Double.isNaN(wind) && fc != null) wind = fc.curWind; // si la estación no mide viento
+        String[] lines = {
+                "HUM. " + (Double.isNaN(lcdHumidity) ? "--" : String.format(l, "%.0f%%", lcdHumidity)),
+                "VTO " + (Double.isNaN(wind) ? "--" : String.format(l, "%.0f KM/H", wind)),
+                "PRES " + (Double.isNaN(lcdPressure) ? "--" : String.format(l, "%.0fHPA", lcdPressure))};
+        Bitmap lcd = lcdDash(lines, freshnessLevel(), lcdDistance);
         b.setLargeIcon(Icon.createWithBitmap(avatar(lastTempText, tempColor(lastTempValue))))
                 .setStyle(new Notification.BigPictureStyle()
                         .bigPicture(lcd)
@@ -1156,6 +1161,19 @@ public class TempService extends Service {
         }
         int sc = lcdWidth(l2, 2) <= maxW ? 2 : 1;
         lcdDraw(ink, l2, cx, sc == 2 ? 14 : 18, sc);
+        return lcdRender(ink);
+    }
+
+    /** Pantalla de tres líneas (para el reloj): varios datos a la vez, con cobertura y batería. */
+    static Bitmap lcdDash(String[] lines, double battery, float distance) {
+        float[] ink = new float[LW * LH];
+        lcdBase(ink, battery, distance, false);
+        for (int i = 0; i < lines.length && i < 3; i++) {
+            String t = lcdText(lines[i].replace('.', ','));
+            if (lines[i].startsWith("HUM.")) t = lcdText(lines[i]); // conservar el punto de la abreviatura
+            while (!t.isEmpty() && lcdWidth(t, 1) > 74) t = t.substring(0, t.length() - 1);
+            lcdDraw(ink, t, LW / 2, 4 + i * 11, 1);
+        }
         return lcdRender(ink);
     }
 
