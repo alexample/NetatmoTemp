@@ -758,8 +758,8 @@ public class TempService extends Service {
     static final int WATCH_ID = 3;
 
     /**
-     * Notificación aparte para el reloj (las fijas no se envían a los relojes). Va con formato de chat
-     * del contacto "Temperatura" y se sustituye en cada actualización sin volver a sonar.
+     * Notificación aparte para el reloj (las fijas no se envían a los relojes), con la imagen de la
+     * pantalla retro. Se sustituye en cada actualización sin volver a sonar.
      */
     private void postWatch(String title, String place, String dist, String time) {
         if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("watch_notif", false)) {
@@ -773,15 +773,18 @@ public class TempService extends Service {
                 .setContentText((place.isEmpty() ? "" : place + " · ") + time)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(true)
-                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setCategory(Notification.CATEGORY_STATUS)
                 .setContentIntent(PendingIntent.getActivity(this, 7, new Intent(this, MainActivity.class),
                         PendingIntent.FLAG_IMMUTABLE));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Notification.MessagingStyle ms = new Notification.MessagingStyle(
-                    new Person.Builder().setName("Yo").setKey("me").build());
-            ms.addMessage(new Notification.MessagingStyle.Message(msg, System.currentTimeMillis(), tempPerson(lastTempText)));
-            b.setStyle(ms).setShortcutId(SHORTCUT_ID);
-        }
+        // La pantalla retro principal como imagen: el reloj la muestra al abrir la notificación.
+        WeatherClient.Forecast fc = forecast;
+        String icon = fc == null ? null : WeatherClient.icon(fc.code, fc.day);
+        Bitmap lcd = lcdBitmap(lcdStreet, String.format(Locale.getDefault(), "%.1f°", lastTempValue),
+                icon, freshnessLevel(), lcdDistance, false);
+        b.setLargeIcon(Icon.createWithBitmap(avatar(lastTempText, tempColor(lastTempValue))))
+                .setStyle(new Notification.BigPictureStyle()
+                        .bigPicture(lcd)
+                        .setSummaryText((place.isEmpty() ? "" : place + " · ") + time));
         Notification n = b.build();
         main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
     }
