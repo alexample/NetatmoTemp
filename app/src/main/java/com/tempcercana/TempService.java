@@ -529,7 +529,7 @@ public class TempService extends Service {
             }
             // Lluvia de la última hora: la de la estación si tiene pluviómetro; si no, Open-Meteo.
             double rain = !Double.isNaN(lcdRain60) ? lcdRain60 : (fc != null ? fc.curPrecip : Double.NaN);
-            if (!Double.isNaN(rain)) frames.add(new String[]{"LLUVIA 1 HORA", String.format(l, "%.1f MM", rain), ""});
+            if (!Double.isNaN(rain)) frames.add(new String[]{"LLUVIA 1H", String.format(l, "%.1f MM", rain), ""});
             if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
             double battery = freshnessLevel();
             // Pantalla principal (fija ~7 s): la calle en su propia línea, que se desplaza si no cabe,
@@ -540,33 +540,42 @@ public class TempService extends Service {
             rv.setImageViewBitmap(R.id.lcd_left, Bitmap.createBitmap(main, 0, 0, LCD_MID_X0 * k, main.getHeight()));
             rv.setImageViewBitmap(R.id.lcd_right, Bitmap.createBitmap(main, LCD_MID_X1 * k, 0,
                     (LW - LCD_MID_X1) * k, main.getHeight()));
-            RemoteViews mainView = new RemoteViews(getPackageName(), R.layout.lcd_main);
-            mainView.setImageViewBitmap(R.id.lcd_main_bottom,
-                    Bitmap.createBitmap(main, LCD_MID_X0 * k, splitY, midW, main.getHeight() - splitY));
-            // Mismo objeto para las repeticiones de la pausa: Android solo envía una copia de cada imagen.
+            Bitmap mainBottom = Bitmap.createBitmap(main, LCD_MID_X0 * k, splitY, midW, main.getHeight() - splitY);
+            // Mismo objeto para las repeticiones: Android solo envía una copia de cada imagen.
             java.util.Map<Bitmap, Bitmap> crops = new java.util.IdentityHashMap<>();
+            List<Bitmap> strips = new ArrayList<>();
             for (Bitmap strip : lcdTicker(m[0])) {
                 Bitmap crop = crops.get(strip);
                 if (crop == null) {
                     crop = Bitmap.createBitmap(strip, LCD_MID_X0 * k, 0, midW, splitY);
                     crops.put(strip, crop);
                 }
-                RemoteViews sv = new RemoteViews(getPackageName(), R.layout.lcd_strip);
-                sv.setImageViewBitmap(R.id.strip, crop);
-                mainView.addView(R.id.ticker, sv);
+                strips.add(crop);
             }
-            rv.addView(R.id.flipper, mainView);
-
-            if (frames.size() > 1) {
-                RemoteViews others = new RemoteViews(getPackageName(), R.layout.lcd_others);
-                for (String[] f : frames.subList(1, frames.size())) {
-                    RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
-                    Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, battery, lcdDistance)
-                            : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, battery, lcdDistance, false);
-                    fr.setImageViewBitmap(R.id.lcd, Bitmap.createBitmap(bmp, LCD_MID_X0 * k, 0, midW, bmp.getHeight()));
-                    others.addView(R.id.others, fr);
+            List<Bitmap> others = new ArrayList<>();
+            for (String[] f : frames.subList(1, frames.size())) {
+                Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, battery, lcdDistance)
+                        : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, battery, lcdDistance, false);
+                others.add(Bitmap.createBitmap(bmp, LCD_MID_X0 * k, 0, midW, bmp.getHeight()));
+            }
+            // Una sola secuencia, todas las pantallas con el mismo tiempo: la principal se intercala
+            // entre cada una de las demás (principal, previsión, principal, humedad, principal…),
+            // así está a la vista la mitad del tiempo y nunca cambian dos cosas a la vez.
+            int slots = Math.max(1, others.size());
+            for (int i = 0; i < slots; i++) {
+                RemoteViews mainView = new RemoteViews(getPackageName(), R.layout.lcd_main);
+                mainView.setImageViewBitmap(R.id.lcd_main_bottom, mainBottom);
+                for (Bitmap st : strips) {
+                    RemoteViews sv = new RemoteViews(getPackageName(), R.layout.lcd_strip);
+                    sv.setImageViewBitmap(R.id.strip, st);
+                    mainView.addView(R.id.ticker, sv);
                 }
-                rv.addView(R.id.flipper, others);
+                rv.addView(R.id.flipper, mainView);
+                if (i < others.size()) {
+                    RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
+                    fr.setImageViewBitmap(R.id.lcd, others.get(i));
+                    rv.addView(R.id.flipper, fr);
+                }
             }
             lcdView = rv;
         }
