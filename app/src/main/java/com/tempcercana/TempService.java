@@ -999,13 +999,14 @@ public class TempService extends Service {
     private volatile long lcdDataTs = 0;
 
     /**
-     * Nivel de la "batería": lo reciente que es el dato de la estación. Llena si se midió hace
-     * 10 min o menos; vacía si tiene 60 min o más; en medio, proporcional.
+     * Nivel de la "batería": lo reciente que es el dato, en tramos de 15 minutos (4 rayas).
+     * Hasta 15 min, 4 rayas; hasta 30, 3; hasta 45, 2; hasta 60, 1; más de una hora, vacía.
      */
     private double freshnessLevel() {
         if (lcdDataTs == 0) return Double.NaN;
         double ageMin = (System.currentTimeMillis() / 1000.0 - lcdDataTs) / 60.0;
-        return Math.max(0, Math.min(100, (60 - ageMin) / 50.0 * 100));
+        int segs = ageMin <= 15 ? 4 : ageMin <= 30 ? 3 : ageMin <= 45 ? 2 : ageMin <= 60 ? 1 : 0;
+        return segs * 25.0;
     }
 
     private boolean retroLcd() {
@@ -1184,9 +1185,10 @@ public class TempService extends Service {
         lcdRect(ink, 90, 10, 95, 10, 0.9f); lcdRect(ink, 90, 27, 95, 27, 0.9f);
         lcdRect(ink, 90, 10, 90, 27, 0.9f); lcdRect(ink, 95, 10, 95, 27, 0.9f);
         lcdRect(ink, 91, 8, 94, 9, 0.9f);
+        // Relleno en 4 rayas, como las baterías de entonces (cada raya, un 25 %).
         if (!Double.isNaN(humidity)) {
-            int lv = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 100.0 * 14);
-            if (lv > 0) lcdRect(ink, 92, 25 - lv + 1, 93, 25, 0.9f);
+            int segs = (int) Math.round(Math.max(0, Math.min(100, humidity)) / 25.0);
+            for (int i = 0; i < segs; i++) lcdRect(ink, 92, 23 - i * 4, 93, 25 - i * 4, 0.9f);
         }
         if (envelope) {
             lcdRect(ink, 46, 33, 53, 33, 0.9f); lcdRect(ink, 46, 38, 53, 38, 0.9f);
