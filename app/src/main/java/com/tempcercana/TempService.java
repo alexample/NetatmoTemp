@@ -493,7 +493,9 @@ public class TempService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(Icon.createWithBitmap(textIcon(iconText)))
+                // Con la notificación del reloj activa, la temperatura va en esa y aquí un termómetro
+                // genérico; si no, aquí la temperatura, para que no falte nunca en la barra.
+                .setSmallIcon(Icon.createWithBitmap(watchEnabled() ? thermometerIcon() : textIcon(iconText)))
                 .setContentTitle(title)
                 .setOngoing(true)
                 // Notificación coloreada de servicio en primer plano: Android la coloca la primera de la lista.
@@ -768,8 +770,8 @@ public class TempService extends Service {
         }
         String msg = title + "\n" + (place.isEmpty() ? "" : place + " · ") + "a " + dist + " · " + time;
         Notification.Builder b = new Notification.Builder(this, WATCH_CHANNEL)
-                // Icono de reloj (no la temperatura) para que en la barra no salga la temperatura dos veces.
-                .setSmallIcon(Icon.createWithBitmap(watchIcon()))
+                // La temperatura va en el icono de esta notificación (la fija lleva un termómetro).
+                .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
                 .setContentTitle(title)
                 .setContentText((place.isEmpty() ? "" : place + " · ") + time)
                 .setOnlyAlertOnce(true)
@@ -799,6 +801,27 @@ public class TempService extends Service {
                         .setSummaryText((place.isEmpty() ? "" : place + " · ") + time));
         Notification n = b.build();
         main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
+    }
+
+    private boolean watchEnabled() {
+        return getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("watch_notif", false);
+    }
+
+    /** Termómetro blanco genérico para la barra de estado. */
+    private static Bitmap thermometerIcon() {
+        int n = 96;
+        Bitmap bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        c.drawRoundRect(38, 6, 58, 66, 10, 10, p);   // tubo
+        c.drawCircle(48, 74, 17, p);                  // depósito
+        Paint clear = new Paint(Paint.ANTI_ALIAS_FLAG);
+        clear.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+        c.drawRoundRect(44, 12, 52, 40, 4, 4, clear); // parte vacía del tubo
+        p.setStrokeWidth(4);
+        for (int y = 20; y <= 56; y += 12) c.drawLine(62, y, 70, y, p); // marcas de la escala
+        return bmp;
     }
 
     /** Pequeño reloj de pulsera blanco para la barra de estado. */
