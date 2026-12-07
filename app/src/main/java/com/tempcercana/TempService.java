@@ -466,6 +466,7 @@ public class TempService extends Service {
         b.addAction(new Notification.Action.Builder((Icon) null, "Ajustes", settings).build());
         if (text != null) b.setContentText(text);
         boolean details = lastBig != null && text != null && text.equals(lastText);
+        RemoteViews lcdView = null;
         if (retroLcd() && details && !Double.isNaN(lastTempValue)) {
             // Pantalla LCD retro al desplegar: dos líneas (calle y temperatura) + barras y batería.
             RemoteViews rv = new RemoteViews(getPackageName(), R.layout.lcd);
@@ -515,9 +516,9 @@ public class TempService extends Service {
                 fr.setImageViewBitmap(R.id.lcd, bmp);
                 rv.addView(R.id.flipper, fr);
             }
-            b.setStyle(new Notification.DecoratedCustomViewStyle());
-            b.setCustomBigContentView(rv);
-        } else if (asConversation()) {
+            lcdView = rv;
+        }
+        if (asConversation()) {
             // Disfrazada de conversación: Android pone las conversaciones por encima del resto.
             Person temp = tempPerson(iconText);
             String msg = title + "\n" + (details ? lastBig : (text != null ? text : ""));
@@ -527,6 +528,11 @@ public class TempService extends Service {
             b.setStyle(ms)
                     .setShortcutId(SHORTCUT_ID)
                     .setCategory(Notification.CATEGORY_MESSAGE);
+            // Plegada como conversación (va por encima del resto) y, al desplegar, la pantalla retro.
+            if (lcdView != null) b.setCustomBigContentView(lcdView);
+        } else if (lcdView != null) {
+            b.setStyle(new Notification.DecoratedCustomViewStyle());
+            b.setCustomBigContentView(lcdView);
         } else if (details) {
             // Al desplegar la notificación: todos los datos de la estación.
             b.setStyle(new Notification.BigTextStyle().bigText(lastBig));
