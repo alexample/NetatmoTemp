@@ -787,10 +787,12 @@ public class TempService extends Service {
             wind = fc.curWind;
             wdir = Double.isNaN(fc.curWindDir) ? "" : compass(fc.curWindDir);
         }
-        String l3 = "HUM " + (Double.isNaN(lcdHumidity) ? "--" : String.format(l, "%.0f%%", lcdHumidity))
-                + (Double.isNaN(lcdPressure) ? "" : String.format(l, " %.0fHPA", lcdPressure));
-        String l4 = "VTO " + (Double.isNaN(wind) ? "--" : String.format(l, "%.0f KM/H %s", wind, wdir).trim());
-        Bitmap lcd = lcdWatch(lcdStreet, String.format(l, "%.1f°", lastTempValue), icon, l3, l4);
+        // Abreviado para que quepa entre la cobertura y la batería: H humedad, P presión (hPa), V viento.
+        String l3 = "H " + (Double.isNaN(lcdHumidity) ? "--" : String.format(l, "%.0f%%", lcdHumidity))
+                + (Double.isNaN(lcdPressure) ? "" : String.format(l, " P %.0f", lcdPressure));
+        String l4 = "V " + (Double.isNaN(wind) ? "--" : String.format(l, "%.0f KM/H %s", wind, wdir).trim());
+        Bitmap lcd = lcdWatch(lcdStreet, String.format(l, "%.1f°", lastTempValue), icon, l3, l4,
+                freshnessLevel(), lcdDistance);
         b.setLargeIcon(Icon.createWithBitmap(avatar(lastTempText, tempColor(lastTempValue))))
                 .setStyle(new Notification.BigPictureStyle()
                         .bigPicture(lcd)
@@ -1169,24 +1171,26 @@ public class TempService extends Service {
     }
 
     /**
-     * Pantalla del reloj: sin cobertura ni batería para aprovechar todo el ancho. Calle arriba,
-     * icono y temperatura grande en el centro, y dos líneas abajo con humedad/presión y viento.
+     * Pantalla del reloj: cobertura y batería como en el móvil; calle arriba, icono y temperatura
+     * grande en el centro, y dos líneas abajo con humedad/presión y viento.
      */
-    static Bitmap lcdWatch(String street, String temp, String icon, String l3, String l4) {
+    static Bitmap lcdWatch(String street, String temp, String icon, String l3, String l4,
+                           double battery, float distance) {
         float[] ink = new float[LW * LH];
+        lcdBase(ink, battery, distance, false);
         String t = lcdText(street).trim();
-        while (!t.isEmpty() && lcdWidth(t, 1) > 92) t = t.substring(0, t.length() - 1);
+        while (!t.isEmpty() && lcdWidth(t, 1) > 72) t = t.substring(0, t.length() - 1);
         lcdDraw(ink, t.trim(), LW / 2, 1, 1);
         int idx = -1;
         for (int i = 0; icon != null && i < ICON_NAMES.length; i++) if (ICON_NAMES[i].equals(icon)) idx = i;
-        int cx = LW / 2, maxW = 92;
+        int cx = LW / 2, maxW = 72;
         if (idx >= 0) {
             String[] g = ICONS[idx];
             for (int y = 0; y < g.length; y++)
                 for (int x = 0; x < g[y].length(); x++)
-                    if (g[y].charAt(x) == '#') ink[(9 + y) * LW + 18 + x] = 0.9f;
-            cx = 60;
-            maxW = 64;
+                    if (g[y].charAt(x) == '#') ink[(9 + y) * LW + 14 + x] = 0.9f;
+            cx = 57;
+            maxW = 56;
         }
         String tt = lcdText(temp.replace('.', ','));
         int sc = lcdWidth(tt, 2) <= maxW ? 2 : 1;
@@ -1194,7 +1198,7 @@ public class TempService extends Service {
         String[] low = {lcdText(l3), lcdText(l4)};
         for (int i = 0; i < 2; i++) {
             String s = low[i];
-            while (!s.isEmpty() && lcdWidth(s, 1) > 94) s = s.substring(0, s.length() - 1);
+            while (!s.isEmpty() && lcdWidth(s, 1) > 72) s = s.substring(0, s.length() - 1);
             lcdDraw(ink, s.trim(), LW / 2, 24 + i * 8, 1);
         }
         return lcdRender(ink);
