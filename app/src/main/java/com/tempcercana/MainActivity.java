@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.text.method.LinkMovementMethod;
 import android.text.Html;
@@ -76,9 +77,23 @@ public class MainActivity extends Activity {
         root.addView(moveMode);
 
         watchNotif = new CheckBox(this);
-        watchNotif.setText("Enviar la temperatura al reloj (notificación aparte, silenciosa en el móvil)");
+        watchNotif.setText("Notificación única: la temperatura en una sola notificación que también llega al reloj");
         watchNotif.setChecked(p.getBoolean("watch_notif", false));
         root.addView(watchNotif);
+
+        Button hideSvc = new Button(this);
+        hideSvc.setText("Ocultar la notificación de servicio");
+        hideSvc.setOnClickListener(v -> {
+            // Android exige una notificación para el servicio, pero deja desactivar su canal: la app sigue funcionando.
+            Intent i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, TempService.SERVICE_CHANNEL);
+            try { startActivity(i); } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            }
+        });
+        root.addView(hideSvc);
 
         retroLcd = new CheckBox(this);
         retroLcd.setText("Pantalla retro de móvil antiguo al desplegar la notificación");

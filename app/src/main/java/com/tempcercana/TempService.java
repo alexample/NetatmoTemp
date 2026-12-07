@@ -184,6 +184,14 @@ public class TempService extends Service {
         wch.enableVibration(false);
         wch.setShowBadge(false);
         nm.createNotificationChannel(wch);
+        // Canal del servicio en modo "notificación única": mínimo y silencioso; se puede desactivar en
+        // Ajustes y la app sigue funcionando (Android exige esta notificación para el servicio).
+        NotificationChannel svc = new NotificationChannel(SERVICE_CHANNEL, "Servicio en segundo plano (se puede ocultar)",
+                NotificationManager.IMPORTANCE_MIN);
+        svc.setShowBadge(false);
+        svc.setSound(null, null);
+        svc.enableVibration(false);
+        nm.createNotificationChannel(svc);
         nm.createNotificationChannel(new NotificationChannel(REPORT_CHANNEL, "Parte meteorológico",
                 NotificationManager.IMPORTANCE_DEFAULT));
         publishShortcut("--");
@@ -467,6 +475,19 @@ public class TempService extends Service {
     }
 
     private Notification build(String iconText, String title, String text) {
+        if (watchEnabled()) {
+            // Modo notificación única: la visible es la del reloj; esta, la del servicio, es mínima.
+            return new Notification.Builder(this, SERVICE_CHANNEL)
+                    .setSmallIcon(Icon.createWithBitmap(thermometerIcon()))
+                    .setContentTitle("Temp. Netatmo en marcha")
+                    .setContentText(title + (text != null ? " · " + text : ""))
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+                            PendingIntent.FLAG_IMMUTABLE))
+                    .build();
+        }
         PendingIntent settings = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent open = settings;
@@ -757,6 +778,7 @@ public class TempService extends Service {
     }
 
     static final String WATCH_CHANNEL = "watch";
+    static final String SERVICE_CHANNEL = "service";
     static final int WATCH_ID = 3;
 
     /**
@@ -770,7 +792,7 @@ public class TempService extends Service {
         }
         String msg = title + "\n" + (place.isEmpty() ? "" : place + " · ") + "a " + dist + " · " + time;
         Notification.Builder b = new Notification.Builder(this, WATCH_CHANNEL)
-                // La temperatura va en el icono de esta notificación (la fija lleva un termómetro).
+                // La temperatura va en el icono de esta notificación.
                 .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
                 .setContentTitle(title)
                 .setContentText((place.isEmpty() ? "" : place + " · ") + time)
@@ -778,7 +800,16 @@ public class TempService extends Service {
                 .setShowWhen(true)
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setContentIntent(PendingIntent.getActivity(this, 7, new Intent(this, MainActivity.class),
-                        PendingIntent.FLAG_IMMUTABLE));
+                        PendingIntent.FLAG_IMMUTABLE))
+                .addAction(new Notification.Action.Builder((Icon) null, "Actualizar",
+                        PendingIntent.getService(this, 8, new Intent(this, TempService.class).setAction(ACTION_REFRESH),
+                                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        if (!Double.isNaN(stLat)) {
+            String la = String.format(Locale.US, "%.5f", stLat), lo = String.format(Locale.US, "%.5f", stLon);
+            b.addAction(new Notification.Action.Builder((Icon) null, "Mapa", PendingIntent.getActivity(this, 9,
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + la + "," + lo + "?q=" + la + "," + lo + "(Estación Netatmo)")),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        }
         // Pantalla retro con todo junto: ubicación, icono y temperatura, humedad, presión y viento.
         Locale l = Locale.getDefault();
         WeatherClient.Forecast fc = forecast;
