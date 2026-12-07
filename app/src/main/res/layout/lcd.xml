@@ -1,17 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pantalla retro al desplegar la notificación: varias imágenes que se alternan solas. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  Pantalla retro dividida en tres franjas de la misma imagen: a la izquierda la cobertura y a la
+  derecha la batería, fijas; en el centro, la información, que se desplaza en horizontal.
+  Los pesos (11 / 76 / 13) son las columnas de la pantalla de 100 puntos de ancho.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:orientation="horizontal"
     android:paddingTop="4dp"
     android:paddingBottom="4dp">
 
+    <ImageView
+        android:id="@+id/lcd_left"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="11"
+        android:adjustViewBounds="true"
+        android:scaleType="fitXY"
+        android:contentDescription="Cobertura" />
+
     <ViewFlipper
         android:id="@+id/flipper"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_weight="76"
         android:autoStart="true"
-        android:flipInterval="3000"
+        android:flipInterval="3500"
         android:inAnimation="@anim/lcd_in"
         android:outAnimation="@anim/lcd_out" />
-</FrameLayout>
+
+    <ImageView
+        android:id="@+id/lcd_right"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="13"
+        android:adjustViewBounds="true"
+        android:scaleType="fitXY"
+        android:contentDescription="Bateria" />
+</LinearLayout>

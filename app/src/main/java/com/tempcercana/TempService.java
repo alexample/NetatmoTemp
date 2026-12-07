@@ -495,11 +495,21 @@ public class TempService extends Service {
             if (!Double.isNaN(rain)) frames.add(new String[]{"LLUVIA 1 HORA", String.format(l, "%.1f MM", rain), ""});
             if (!lcdTime.isEmpty()) frames.add(new String[]{"DATO DE LAS", lcdTime, ""});
             double battery = freshnessLevel();
+            boolean first = true;
             for (String[] f : frames) {
                 RemoteViews fr = new RemoteViews(getPackageName(), R.layout.lcd_frame);
                 Bitmap bmp = "#chart".equals(f[0]) ? lcdChart(fc, battery, lcdDistance)
                         : lcdBitmap(f[0], f[1], f.length > 3 ? f[3] : null, battery, lcdDistance,
                         env && !f[2].isEmpty());
+                // Se corta en tres franjas: cobertura y batería fijas (de la primera), centro desplazable.
+                int k = bmp.getWidth() / LW;
+                if (first) {
+                    rv.setImageViewBitmap(R.id.lcd_left, Bitmap.createBitmap(bmp, 0, 0, LCD_MID_X0 * k, bmp.getHeight()));
+                    rv.setImageViewBitmap(R.id.lcd_right, Bitmap.createBitmap(bmp, LCD_MID_X1 * k, 0,
+                            (LW - LCD_MID_X1) * k, bmp.getHeight()));
+                    first = false;
+                }
+                bmp = Bitmap.createBitmap(bmp, LCD_MID_X0 * k, 0, (LCD_MID_X1 - LCD_MID_X0) * k, bmp.getHeight());
                 fr.setImageViewBitmap(R.id.lcd, bmp);
                 rv.addView(R.id.flipper, fr);
             }
@@ -758,6 +768,8 @@ public class TempService extends Service {
     private static final int[][] FONT = {{24,25,2,4,8,19,3},{0,0,0,0,0,0,0},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{14,17,17,17,31,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31},{13,22,17,25,21,19,17},{0,0,0,31,0,0,0},{0,0,0,0,0,12,12},{0,0,0,0,12,4,8},{0,1,2,4,8,16,0},{0,12,12,0,12,12,0},{12,18,18,12,0,0,0},{4,4,8,0,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8}};
 
     private static final int LW = 100, LH = 40;
+    /** Franja central que se desplaza (columnas 11 a 86); fuera quedan cobertura y batería. */
+    private static final int LCD_MID_X0 = 11, LCD_MID_X1 = 87;
 
     /** Mayúsculas sin tildes (conservando la Ñ) y abreviaturas, como en la agenda de un móvil antiguo. */
     private static String lcdText(String s) {
@@ -901,7 +913,7 @@ public class TempService extends Service {
         String l2 = lcdText(bigText.replace('.', ','));
         int idx = -1;
         for (int i = 0; icon != null && i < ICON_NAMES.length; i++) if (ICON_NAMES[i].equals(icon)) idx = i;
-        int cx = LW / 2, maxW = 80;
+        int cx = LW / 2, maxW = 74;
         if (idx >= 0) {
             String[] g = ICONS[idx];
             for (int y = 0; y < g.length; y++)
