@@ -999,14 +999,14 @@ public class TempService extends Service {
     private volatile long lcdDataTs = 0;
 
     /**
-     * Nivel de la "batería": lo reciente que es el dato, en tramos de 15 minutos (4 rayas).
-     * Hasta 15 min, 4 rayas; hasta 30, 3; hasta 45, 2; hasta 60, 1; más de una hora, vacía.
+     * Nivel de la "batería": lo reciente que es el dato. La batería entera son 15 minutos:
+     * llena con un dato recién medido y vacía cuando tiene 15 min. Cada una de las 4 rayas, 3,75 min.
      */
     private double freshnessLevel() {
         if (lcdDataTs == 0) return Double.NaN;
-        double ageMin = (System.currentTimeMillis() / 1000.0 - lcdDataTs) / 60.0;
-        int segs = ageMin <= 15 ? 4 : ageMin <= 30 ? 3 : ageMin <= 45 ? 2 : ageMin <= 60 ? 1 : 0;
-        return segs * 25.0;
+        double ageMin = Math.max(0, (System.currentTimeMillis() / 1000.0 - lcdDataTs) / 60.0);
+        int segs = (int) Math.ceil((15 - ageMin) / 3.75);
+        return Math.max(0, Math.min(4, segs)) * 25.0;
     }
 
     private boolean retroLcd() {
