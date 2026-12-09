@@ -51,6 +51,8 @@ public class NetatmoClient {
         public double gustAngle = Double.NaN;     // grados
         /** Estaciones más cercanas descartadas por dato anómalo (descripción). */
         public List<String> discarded = new ArrayList<>();
+        /** Temperaturas de las estaciones descartadas, para mostrarlas en la pantalla. */
+        public List<Double> discardedTemps = new ArrayList<>();
         /** Cuántas estaciones se han comparado. */
         public int neighbours = 0;
     }
@@ -67,7 +69,7 @@ public class NetatmoClient {
     private static final int NEIGHBOURS = 8;
 
     /**
-     * Estación más cercana con temperatura. Si su dato se aleja más de {@link #ANOMALY_C} °C de la
+     * Estación más cercana con temperatura. Si su dato se aleja {@link #ANOMALY_C} °C o más de la
      * mediana de las estaciones vecinas, se descarta y se pasa a la siguiente más próxima.
      */
     public static Station nearest(Context c, double lat, double lon) throws Exception {
@@ -82,6 +84,7 @@ public class NetatmoClient {
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
 
         List<String> discarded = new ArrayList<>();
+        List<Double> discardedTemps = new ArrayList<>();
         for (int i = 0; i < all.size(); i++) {
             Station cand = all.get(i);
             List<Double> ref = new ArrayList<>();
@@ -89,15 +92,18 @@ public class NetatmoClient {
                 if (o != cand) ref.add(o.temp);
                 if (ref.size() >= NEIGHBOURS) break;
             }
-            if (ref.size() >= 3) {
+            // Con 2 vecinas ya se puede comparar; se descarta si se aparta 3 °C o más de su mediana.
+            if (ref.size() >= 2) {
                 double med = median(ref);
-                if (Math.abs(cand.temp - med) > ANOMALY_C) {
+                if (Math.abs(cand.temp - med) >= ANOMALY_C) {
                     discarded.add(String.format(Locale.getDefault(),
                             "%.1f °C a %.0f m (las vecinas marcan %.1f °C)", cand.temp, cand.distanceM, med));
+                    discardedTemps.add(cand.temp);
                     continue;
                 }
             }
             cand.discarded = discarded;
+            cand.discardedTemps = discardedTemps;
             cand.neighbours = all.size();
             return cand;
         }

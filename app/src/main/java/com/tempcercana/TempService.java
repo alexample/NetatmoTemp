@@ -412,6 +412,8 @@ public class TempService extends Service {
                     : String.format(Locale.getDefault(), "%.1f km", s.distanceM / 1000f);
             String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(s.timestamp * 1000));
             lcdTime = time;
+            lcdDiscarded = s.discardedTemps.isEmpty() ? Double.NaN : s.discardedTemps.get(0);
+            lcdDiscardedCount = s.discardedTemps.size();
             lcdDataTs = s.timestamp;
             String text = (place.isEmpty() ? "Estación" : place) + " · a " + dist + " · " + time;
             StringBuilder big = new StringBuilder();
@@ -546,6 +548,8 @@ public class TempService extends Service {
             WeatherClient.Forecast fc = forecast;
             String icon = fc == null ? null : WeatherClient.icon(fc.code, fc.day);
             frames.add(new String[]{lcdStreet, String.format(l, "%.1f°", lastTempValue), "1", icon});
+            // Si se ha saltado la estación más cercana por dato anómalo, se avisa con su temperatura.
+            if (!Double.isNaN(lcdDiscarded)) frames.add(new String[]{"DESCARTADA", String.format(l, "%.1f°", lcdDiscarded), ""});
             if (fc != null) frames.add(new String[]{"#chart"});
             if (!Double.isNaN(lcdHumidity)) frames.add(new String[]{"HUMEDAD", String.format(l, "%.0f%%", lcdHumidity), ""});
             if (!Double.isNaN(lcdPressure)) frames.add(new String[]{"PRESION HPA", String.format(l, "%.0f", lcdPressure), ""});
@@ -829,7 +833,9 @@ public class TempService extends Service {
         b.setLargeIcon(Icon.createWithBitmap(avatar(lastTempText, tempColor(lastTempValue))))
                 .setStyle(new Notification.BigPictureStyle()
                         .bigPicture(lcd)
-                        .setSummaryText((place.isEmpty() ? "" : place + " · ") + time));
+                        .setSummaryText((place.isEmpty() ? "" : place + " · ") + time
+                                + (lcdDiscardedCount > 0 ? " · " + lcdDiscardedCount
+                                + (lcdDiscardedCount > 1 ? " estaciones descartadas" : " estación descartada") : "")));
         Notification n = b.build();
         main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
     }
@@ -997,6 +1003,8 @@ public class TempService extends Service {
     private volatile double lcdPressure = Double.NaN, lcdWind = Double.NaN, lcdGust = Double.NaN, lcdRain60 = Double.NaN;
     private volatile String lcdWindDir = "", lcdTime = "";
     private volatile long lcdDataTs = 0;
+    private volatile double lcdDiscarded = Double.NaN;
+    private volatile int lcdDiscardedCount = 0;
 
     /**
      * Nivel de la "batería": lo reciente que es el dato. La batería entera son 15 minutos:
