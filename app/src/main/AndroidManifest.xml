@@ -16,6 +16,11 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
+    <!-- Para saber si la app de X está instalada y abrirla directamente. -->
+    <queries>
+        <package android:name="com.twitter.android" />
+    </queries>
+
     <application
         android:label="Temp. Netatmo"
         android:icon="@android:drawable/ic_menu_compass"

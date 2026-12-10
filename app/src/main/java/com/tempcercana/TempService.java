@@ -78,6 +78,7 @@ public class TempService extends Service {
     private volatile Location lastQueryLoc = null;
     /** Posición de la consulta anterior, para saber si estás parado. */
     private volatile Location prevLoc = null;
+    private volatile String lastPlace = null;
     /** Última posición usada, para la temperatura estimada si Netatmo no responde. */
     private volatile Location lastFixLoc = null;
 
@@ -238,6 +239,7 @@ public class TempService extends Service {
             // un instante a primer plano antes de pararse.
             goForeground();
             try { getSystemService(AlarmManager.class).cancel(tickIntent()); } catch (Exception ignored) {}
+        try { getSystemService(AlarmManager.class).cancel(xAlarmIntent()); } catch (Exception ignored) {}
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -252,6 +254,13 @@ public class TempService extends Service {
         if (running && ACTION_REPOST.equals(action)) {
             return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
         }
+        if (ACTION_X.equals(action)) {
+            if (running) {
+                worker.post(this::prepareX);
+                return START_STICKY;
+            }
+            pendingX = true; // el servicio arranca ahora: se preparará con el primer dato
+        }
         if (running && ACTION_GIF.equals(action)) {
             worker.post(() -> makeBanner(true));
             return START_STICKY;
@@ -264,6 +273,7 @@ public class TempService extends Service {
         running = true;
 
         startLocationUpdates();
+        scheduleX();
         worker.post(this::update); // la propia actualización programa la siguiente
         return START_STICKY;
     }
@@ -499,6 +509,8 @@ public class TempService extends Service {
             watchStatus = "";
             postWatch(title, place, dist, time);
             if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
+            lastPlace = place;
+            if (pendingX) prepareX();
             broadcast(s, place, dist, time);
             retryDelay = RETRY_FIRST_MS;
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
@@ -1191,9 +1203,9 @@ public class TempService extends Service {
      * una línea con toda la información que entra por la derecha y sale por la izquierda.
      * Se guarda como Imágenes/NetatmoTemp/banner.gif; con {@code share}, se abre el menú de compartir.
      */
-    private void makeBanner(boolean share) {
+    private Uri makeBanner(boolean share) {
         try {
-            if (Double.isNaN(lastTempValue)) return;
+            if (Double.isNaN(lastTempValue)) return null;
             Locale l = Locale.getDefault();
             WeatherClient.Forecast fc = forecast;
             String icon = fc == null ? null : WeatherClient.icon(fc.code, fc.day);
@@ -1220,11 +1232,99 @@ public class TempService extends Service {
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(Intent.createChooser(send, "Compartir GIF").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
+            return uri;
         } catch (Exception e) {
             getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                     .putString("last_error", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date())
                             + " · GIF: " + e.getClass().getSimpleName() + ": " + e.getMessage()).apply();
+            return null;
         }
+    }
+
+    // --- Publicación programada en X: a las horas elegidas se prepara el GIF y un aviso que abre X ---
+    static final String ACTION_X = "com.tempcercana.XPOST";
+    static final int X_NOTIF_ID = 5;
+    private volatile boolean pendingX = false;
+
+    private PendingIntent xAlarmIntent() {
+        return PendingIntent.getForegroundService(this, 11, new Intent(this, TempService.class).setAction(ACTION_X),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Programa la próxima hora de la lista (p. ej. "09:00, 14:00, 21:00"); la cancela si está desactivado. */
+    private void scheduleX() {
+        AlarmManager am = getSystemService(AlarmManager.class);
+        am.cancel(xAlarmIntent());
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (!p.getBoolean("x_enabled", false)) return;
+        long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
+        for (String part : p.getString("x_times", "09:00, 14:00, 21:00").split("[,;\\s]+")) {
+            String[] hm = part.trim().split("[:.h]");
+            try {
+                int h = Integer.parseInt(hm[0].trim()), m = hm.length > 1 && !hm[1].isEmpty() ? Integer.parseInt(hm[1].trim()) : 0;
+                if (h < 0 || h > 23 || m < 0 || m > 59) continue;
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                cal.set(java.util.Calendar.HOUR_OF_DAY, h);
+                cal.set(java.util.Calendar.MINUTE, m);
+                cal.set(java.util.Calendar.SECOND, 0);
+                cal.set(java.util.Calendar.MILLISECOND, 0);
+                if (cal.getTimeInMillis() <= now + 30_000) cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+                next = Math.min(next, cal.getTimeInMillis());
+            } catch (Exception ignored) {}
+        }
+        if (next == Long.MAX_VALUE) return;
+        try {
+            boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, xAlarmIntent());
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, xAlarmIntent());
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, xAlarmIntent());
+        }
+    }
+
+    /** Crea el GIF con el último dato y avisa con un botón que abre X con el GIF y el texto ya puestos. */
+    private void prepareX() {
+        if (Double.isNaN(lastTempValue)) { pendingX = true; return; } // se hará con el primer dato
+        pendingX = false;
+        Uri uri = makeBanner(false);
+        scheduleX();
+        if (uri == null) return;
+        Locale l = Locale.getDefault();
+        WeatherClient.Forecast fc = forecast;
+        double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
+        StringBuilder t = new StringBuilder(String.format(l, "🌡️ %.1f °C", lastTempValue));
+        String where = lastPlace == null ? "" : lastPlace;
+        if (!where.isEmpty()) t.append(" en ").append(where);
+        if (!Double.isNaN(lcdHumidity)) t.append(String.format(l, " · 💧 %.0f %%", lcdHumidity));
+        if (!Double.isNaN(lcdPressure)) t.append(String.format(l, " · %.0f hPa", lcdPressure));
+        if (!Double.isNaN(wind)) t.append(String.format(l, " · 💨 %.0f km/h", wind));
+        if (!lcdTime.isEmpty()) t.append(" · ").append(lcdTime);
+        t.append(" (estaciones Netatmo) #tiempo");
+
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("image/gif")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_TEXT, t.toString())
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(android.content.ClipData.newRawUri("GIF", uri));
+        Intent open;
+        if (getPackageManager().getLaunchIntentForPackage("com.twitter.android") != null) {
+            open = new Intent(send).setPackage("com.twitter.android");
+        } else {
+            open = Intent.createChooser(send, "Publicar");
+        }
+        PendingIntent pi = PendingIntent.getActivity(this, 12, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, REPORT_CHANNEL)
+                .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
+                .setContentTitle("Listo para publicar en X")
+                .setContentText(t.toString())
+                .setStyle(new Notification.BigTextStyle().bigText(t.toString()))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .addAction(new Notification.Action.Builder((Icon) null, "Publicar en X", pi).build())
+                .build();
+        main.post(() -> getSystemService(NotificationManager.class).notify(X_NOTIF_ID, n));
     }
 
     /**
@@ -1681,6 +1781,7 @@ public class TempService extends Service {
     @Override
     public void onDestroy() {
         try { getSystemService(AlarmManager.class).cancel(tickIntent()); } catch (Exception ignored) {}
+        try { getSystemService(AlarmManager.class).cancel(xAlarmIntent()); } catch (Exception ignored) {}
         try { lm.removeUpdates(listener); } catch (Exception ignored) {}
         try {
             getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(netCallback);
