@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private TextView compare;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled;
     private EditText xTimes;
+    private TextView xText;
     private android.widget.RadioGroup viewMode;
     private static final String[] VIEW_MODES = {
             "Automático: parado, media de la zona; en marcha, la estación más fría",
@@ -174,6 +175,18 @@ public class MainActivity extends Activity {
         root.addView(xEnabled);
         xTimes = field(root, "Horas para X, separadas por comas (p. ej. 09:00, 14:00, 21:00)",
                 p.getString("x_times", "09:00, 14:00, 21:00"), false);
+        xText = new TextView(this);
+        xText.setTextIsSelectable(true);
+        xText.setPadding(0, pad / 2, 0, 0);
+        root.addView(xText);
+        Button copyX = new Button(this);
+        copyX.setText("Copiar texto para X");
+        copyX.setOnClickListener(v -> {
+            String t = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_text", "");
+            Toast.makeText(this, ShareXActivity.copy(this, t) ? "Texto copiado" : "Aún no hay texto preparado",
+                    Toast.LENGTH_SHORT).show();
+        });
+        root.addView(copyX);
 
         retroLcd = new CheckBox(this);
         retroLcd.setText("Pantalla retro de móvil antiguo al desplegar la notificación");
@@ -413,6 +426,10 @@ public class MainActivity extends Activity {
             String cur = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("refresh_token", "");
             refreshToken.setText(cur);
             shownRefresh = cur;
+        }
+        if (xText != null) {
+            String t = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_text", "");
+            xText.setText(t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t);
         }
         if (compare != null) {
             SharedPreferences pp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);

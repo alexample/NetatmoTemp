@@ -1379,14 +1379,19 @@ public class TempService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 12,
                 new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent copyOnly = PendingIntent.getActivity(this, 13,
+                new Intent(this, ShareXActivity.class).putExtra(ShareXActivity.EXTRA_OPEN_X, false)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, REPORT_CHANNEL)
                 .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
-                .setContentTitle("Listo para publicar en X (texto copiado)")
+                .setContentTitle("Listo para publicar en X")
                 .setContentText(t.toString())
                 .setStyle(new Notification.BigTextStyle().bigText(t.toString()))
                 .setAutoCancel(true)
                 .setContentIntent(pi)
                 .addAction(new Notification.Action.Builder((Icon) null, "Publicar en X", pi).build())
+                .addAction(new Notification.Action.Builder((Icon) null, "Copiar texto", copyOnly).build())
                 .build();
         main.post(() -> getSystemService(NotificationManager.class).notify(X_NOTIF_ID, n));
     }
