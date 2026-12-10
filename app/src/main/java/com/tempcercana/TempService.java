@@ -468,6 +468,20 @@ public class TempService extends Service {
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
             return intervalMs();
         } catch (Exception e) {
+            // Guardar el error completo (hora, tipo y mensaje) para verlo en Ajustes.
+            String detail = e.getClass().getSimpleName() + ": " + e.getMessage();
+            StackTraceElement[] st = e.getStackTrace();
+            for (StackTraceElement el : st) {
+                if (el.getClassName().startsWith("com.tempcercana")) {
+                    detail += "\n  en " + el.getClassName().replace("com.tempcercana.", "") + "." + el.getMethodName()
+                            + ":" + el.getLineNumber();
+                    break;
+                }
+            }
+            getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
+                    .putString("last_error", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()) + " · " + detail)
+                    .putInt("error_count", getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getInt("error_count", 0) + 1)
+                    .apply();
             if (isAuthError(e)) {
                 lastBig = null;
                 show(lastTempText, "Error de credenciales", e.getMessage() + " · genera un refresh token nuevo");
@@ -476,7 +490,9 @@ public class TempService extends Service {
             }
             boolean net = isNetworkError(e);
             if (net) waitingForNetwork = true;
-            watchError(net ? "⚠ sin conexión, reintentando" : "⚠ error al actualizar, reintentando");
+            String msg = String.valueOf(e.getMessage());
+            if (msg.length() > 60) msg = msg.substring(0, 60) + "…";
+            watchError(net ? "⚠ sin conexión, reintentando" : "⚠ " + msg + ", reintentando");
             if (goodTitle != null) {
                 // Mantener el último dato bueno mientras se reintenta.
                 show(lastTempText, goodTitle, goodText + (net ? " · sin conexión, reintentando…" : " · reintentando…"));

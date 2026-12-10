@@ -341,8 +341,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (compare != null) {
-            compare.setText(getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE)
-                    .getString("last_compare", "Aún no hay datos. Pulsa «Guardar e iniciar» y vuelve en un momento."));
+            SharedPreferences pp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+            String err = pp.getString("last_error", "");
+            compare.setText(pp.getString("last_compare", "Aún no hay datos. Pulsa «Guardar e iniciar» y vuelve en un momento.")
+                    + (err.isEmpty() ? "" : "\n\nÚltimo error (" + pp.getInt("error_count", 0) + " en total):\n" + err));
         }
         // Al abrir la app, el servicio recupera el acceso a la ubicación (Android solo lo da en primer plano
         // tras un reinicio) y pide una posición nueva.
