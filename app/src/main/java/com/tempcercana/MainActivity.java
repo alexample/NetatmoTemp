@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         interval = field(root, "Intervalo de actualización (minutos, mín. 5)",
                 String.valueOf(p.getInt("interval_min", 10)), false);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
-        anomaly = field(root, "Radio de búsqueda (metros): se elige la estación más fría de la zona",
+        anomaly = field(root, "Radio de búsqueda en metros (máx. 1000): se elige la estación más fría",
                 String.valueOf(p.getInt("radius_m", 1000)), false);
         anomaly.setInputType(InputType.TYPE_CLASS_NUMBER);
 
@@ -259,7 +259,7 @@ public class MainActivity extends Activity {
         try { rep = Integer.parseInt(report.getText().toString().trim()); } catch (Exception ignored) {}
         if (rep > 0) rep = Math.max(5, rep);
         int radius = 1000;
-        try { radius = Math.max(200, Math.min(20000, Integer.parseInt(anomaly.getText().toString().trim()))); }
+        try { radius = Math.max(200, Math.min(NetatmoClient.MAX_RADIUS_M, Integer.parseInt(anomaly.getText().toString().trim()))); }
         catch (Exception ignored) {}
         int min = 10;
         try { min = Math.max(5, Integer.parseInt(interval.getText().toString().trim())); } catch (Exception ignored) {}

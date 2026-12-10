@@ -386,7 +386,7 @@ public class TempService extends Service {
             }
             NetatmoClient.Station s = NetatmoClient.nearest(this, loc.getLatitude(), loc.getLongitude());
             if (s == null) {
-                show("--", "No hay estaciones Netatmo cerca", null);
+                show("--", "No hay estaciones Netatmo a menos de 1 km", null);
                 return intervalMs();
             }
             lastTempValue = s.temp;

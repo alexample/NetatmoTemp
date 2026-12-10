@@ -71,6 +71,8 @@ public class NetatmoClient {
     /** Busca la estación con temperatura más cercana, ampliando el radio si hace falta. */
     /** Diferencia por defecto con la mediana de las vecinas para considerar anómalo un dato (ajustable). */
     static final double ANOMALY_C = 3.0;
+    /** Radio máximo de búsqueda: nunca se usan estaciones a más de 1 km. */
+    static final int MAX_RADIUS_M = 1000;
     /** Cuántas estaciones vecinas (las más cercanas) se usan como referencia. */
     private static final int NEIGHBOURS = 6;
     /** Estaciones usadas para calcular la mediana y la dispersión de la zona. */
@@ -83,23 +85,16 @@ public class NetatmoClient {
      * encima o por debajo de la zona) y, de las demás, se elige la de temperatura más baja.
      */
     public static Station nearest(Context c, double lat, double lon) throws Exception {
-        // La primera zona de búsqueda cubre al menos el radio configurado (1° de latitud ≈ 111 km).
-        double r0 = Math.max(0.03, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", 1000) / 111000.0 * 1.4);
-        double[] deltas = {r0, Math.max(0.1, r0 * 2), Math.max(0.3, r0 * 4)};
-        List<Station> all = new ArrayList<>();
-        for (int k = 0; k < deltas.length; k++) {
-            all = query(c, lat, lon, deltas[k]);
-            // Hacen falta unas cuantas estaciones para poder comparar; si hay pocas, ampliar la zona.
-            if (all.size() >= 5 || (k == deltas.length - 1 && !all.isEmpty())) break;
-        }
+        // Solo estaciones a 1 km como máximo: una única consulta que cubre ese radio
+        // (1° de latitud ≈ 111 km; se deja margen para la longitud) y nunca se busca más lejos.
+        int radius = Math.min(MAX_RADIUS_M, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", MAX_RADIUS_M));
+        List<Station> all = query(c, lat, lon, radius / 111000.0 * 1.4);
         if (all.isEmpty()) return null;
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
-        int radius = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", 1000);
-
-        // 1) Estaciones de nuestro radio (si hay menos de 3, las 5 más cercanas).
+        // 1) Estaciones de nuestro radio; si no hay ninguna, no se busca más lejos.
         List<Station> zone = new ArrayList<>();
         for (Station st : all) if (st.distanceM <= radius) zone.add(st);
-        if (zone.size() < 3) zone = new ArrayList<>(all.subList(0, Math.min(5, all.size())));
+        if (zone.isEmpty()) return null;
 
         // 2) Fuera de rango: mediana y dispersión robusta (desviación mediana absoluta x 1,4826).
         //    Se retira la que se aparte de la mediana más de 1,5 dispersiones (mínimo 2 °C), por arriba
