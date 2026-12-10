@@ -36,7 +36,11 @@ public class MainActivity extends Activity {
     private EditText clientId, clientSecret, refreshToken, interval, report;
     private EditText anomaly, tolerance;
     private TextView compare;
-    private CheckBox asConversation, moveMode, retroLcd, watchNotif;
+    private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers;
+    private android.widget.RadioGroup viewMode;
+    private static final String[] VIEW_MODES = {
+            "Automático: parado, media de la zona; en marcha, la estación más fría",
+            "Media de la zona", "Estación más cercana", "Estación más fría"};
     private String shownRefresh = "";
 
     @Override
@@ -78,6 +82,24 @@ public class MainActivity extends Activity {
         report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
                 String.valueOf(p.getInt("report_min", 60)), false);
         report.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        TextView vm = new TextView(this);
+        vm.setPadding(0, pad, 0, 0);
+        vm.setText(Html.fromHtml("<b>Qué temperatura mostrar</b>", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(vm);
+        viewMode = new android.widget.RadioGroup(this);
+        for (int i = 0; i < VIEW_MODES.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setText(VIEW_MODES[i]);
+            rb.setId(1000 + i);
+            viewMode.addView(rb);
+        }
+        viewMode.check(1000 + p.getInt("view_mode", 0));
+        root.addView(viewMode);
+        filterOutliers = new CheckBox(this);
+        filterOutliers.setText("Sin dispersión: retirar las estaciones fuera de la tolerancia");
+        filterOutliers.setChecked(p.getBoolean("filter_outliers", true));
+        root.addView(filterOutliers);
 
         moveMode = new CheckBox(this);
         moveMode.setText("Modo movimiento: al desplazarte (p. ej. en coche) actualizar cada ~400 m");
@@ -216,6 +238,8 @@ public class MainActivity extends Activity {
                 j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 j.put("move_mode", p.getBoolean("move_mode", true));
+                j.put("view_mode", p.getInt("view_mode", 0));
+                j.put("filter_outliers", p.getBoolean("filter_outliers", true));
                 j.put("retro_lcd", p.getBoolean("retro_lcd", true));
                 j.put("watch_notif", p.getBoolean("watch_notif", false));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
@@ -239,6 +263,8 @@ public class MainActivity extends Activity {
                 if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
+                if (j.has("view_mode")) e.putInt("view_mode", j.optInt("view_mode", 0));
+                if (j.has("filter_outliers")) e.putBoolean("filter_outliers", j.optBoolean("filter_outliers", true));
                 if (j.has("retro_lcd")) e.putBoolean("retro_lcd", j.optBoolean("retro_lcd", true));
                 if (j.has("watch_notif")) e.putBoolean("watch_notif", j.optBoolean("watch_notif", false));
                 e.commit();
@@ -280,6 +306,8 @@ public class MainActivity extends Activity {
                 .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .putBoolean("move_mode", moveMode.isChecked())
+                .putInt("view_mode", Math.max(0, viewMode.getCheckedRadioButtonId() - 1000))
+                .putBoolean("filter_outliers", filterOutliers.isChecked())
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
                 .apply();

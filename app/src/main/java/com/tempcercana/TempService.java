@@ -389,7 +389,10 @@ public class TempService extends Service {
             // Parado (menos de 200 m desde la consulta anterior): media de la zona; en marcha, la más fría.
             boolean stationary = prevLoc == null || loc.distanceTo(prevLoc) < 200;
             prevLoc = loc;
-            NetatmoClient.Station s = NetatmoClient.nearest(this, loc.getLatitude(), loc.getLongitude(), stationary);
+            // Tipo elegido en Ajustes; 0 = automático (parado: media; en marcha: la más fría).
+            int mode = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getInt("view_mode", 0);
+            if (mode == 0) mode = stationary ? NetatmoClient.MODE_AVERAGE : NetatmoClient.MODE_COLDEST;
+            NetatmoClient.Station s = NetatmoClient.select(this, loc.getLatitude(), loc.getLongitude(), mode);
             if (s == null) {
                 show("--", "No hay estaciones Netatmo a menos de 1 km", null);
                 return intervalMs();
@@ -407,8 +410,10 @@ public class TempService extends Service {
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
             String place;
             if (s.averageCount > 0) {
-                place = "Media de " + s.averageCount + " estaciones";
-                lcdStreet = "MEDIA " + s.averageCount + " EST.";
+                // Barrio o zona donde están las estaciones de la media.
+                String area = areaName(s.centerLat, s.centerLon);
+                place = "Media de " + s.averageCount + (area.isEmpty() ? " estaciones" : " · " + area);
+                lcdStreet = area.isEmpty() ? "MEDIA " + s.averageCount + " EST." : "MEDIA " + area;
             } else {
                 String street = streetOf(s);
                 if (!street.isEmpty()) s.street = street;
@@ -697,6 +702,52 @@ public class TempService extends Service {
      * Calle más próxima según OpenStreetMap (Nominatim), que mide la distancia al trazado de la
      * calle y no al portal más cercano. Uso ligero: una consulta por estación, guardada en caché.
      */
+    private final java.util.Map<String, String> areaCache = new java.util.HashMap<>();
+
+    /** Barrio o zona (OpenStreetMap) de un punto; se guarda para no repetir la consulta. */
+    private String areaName(double lat, double lon) {
+        if (Double.isNaN(lat)) return "";
+        String key = String.format(Locale.US, "%.3f,%.3f", lat, lon);
+        synchronized (areaCache) {
+            String c = areaCache.get(key);
+            if (c != null) return c;
+        }
+        String area = "";
+        HttpURLConnection con = null;
+        try {
+            String url = String.format(Locale.US,
+                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.5f&lon=%.5f&zoom=15&layer=address&accept-language=es",
+                    lat, lon);
+            con = (HttpURLConnection) new URL(url).openConnection();
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(10000);
+            con.setRequestProperty("User-Agent", "NetatmoTemp/1.58 (app Android de uso personal)");
+            if (con.getResponseCode() == 200) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream is = con.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                }
+                org.json.JSONObject a = new org.json.JSONObject(bos.toString("UTF-8")).optJSONObject("address");
+                if (a != null) {
+                    for (String k : new String[]{"neighbourhood", "quarter", "suburb", "city_district", "town", "city", "village"}) {
+                        String v = a.optString(k, "");
+                        if (!v.isEmpty()) { area = v; break; }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (con != null) con.disconnect();
+        }
+        synchronized (areaCache) {
+            if (areaCache.size() > 50) areaCache.clear();
+            if (!area.isEmpty()) areaCache.put(key, area);
+        }
+        return area;
+    }
+
     private String osmStreet(double lat, double lon, NetatmoClient.Station fillCity) {
         HttpURLConnection con = null;
         try {

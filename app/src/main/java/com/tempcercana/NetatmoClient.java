@@ -61,6 +61,8 @@ public class NetatmoClient {
         public boolean coldOutlier = false;
         /** Si es mayor que 0, la temperatura es la media de este número de estaciones (estás parado). */
         public int averageCount = 0;
+        /** Centro de las estaciones promediadas. */
+        public double centerLat = Double.NaN, centerLon = Double.NaN;
 
         Station copy() {
             Station s = new Station();
@@ -102,7 +104,17 @@ public class NetatmoClient {
      * Igual, pero con {@code average} (estás parado) devuelve la MEDIA de todas las estaciones de la
      * zona que están dentro de la tolerancia, en vez de la más fría.
      */
+    /** Tipos de visualización: media de la zona, estación más cercana o estación más fría. */
+    public static final int MODE_AVERAGE = 1, MODE_NEAREST = 2, MODE_COLDEST = 3;
+
     public static Station nearest(Context c, double lat, double lon, boolean average) throws Exception {
+        return select(c, lat, lon, average ? MODE_AVERAGE : MODE_COLDEST);
+    }
+
+    public static Station select(Context c, double lat, double lon, int mode) throws Exception {
+        boolean average = mode == MODE_AVERAGE;
+        // "Sin dispersión" (por defecto): retirar las estaciones fuera de la tolerancia.
+        boolean filter = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("filter_outliers", true);
         // Solo estaciones a 1 km como máximo: una única consulta que cubre ese radio
         // (1° de latitud ≈ 111 km; se deja margen para la longitud) y nunca se busca más lejos.
         int radius = Math.min(MAX_RADIUS_M, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", MAX_RADIUS_M));
@@ -118,7 +130,7 @@ public class NetatmoClient {
         //    elegida en Ajustes, por arriba (sensor al sol) o por abajo (sensor roto o mojado).
         //    Dos pasadas: la segunda con la mediana ya sin las retiradas.
         double band = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("tolerance_c", 3f);
-        for (int pass = 0; pass < 2; pass++) {
+        for (int pass = 0; filter && pass < 2; pass++) {
             List<Double> t = new ArrayList<>();
             for (Station st : zone) if (!st.warmOutlier && !st.coldOutlier) t.add(st.temp);
             if (t.size() < 3) break; // con muy pocas no se puede saber cuál está mal
@@ -141,7 +153,8 @@ public class NetatmoClient {
                 discardedTemps.add(st.temp);
                 continue;
             }
-            if (best == null || st.temp < best.temp) best = st;
+            // Más fría o, en el modo "más cercana", la primera (la zona está ordenada por distancia).
+            if (best == null || (mode != MODE_NEAREST && st.temp < best.temp)) best = st;
         }
         if (best == null) best = zone.get(0);
 
@@ -149,13 +162,15 @@ public class NetatmoClient {
         // posición, presión, viento…) son los de la más cercana de ellas.
         if (average) {
             Station near = null;
-            double sumT = 0, sumH = 0, sumTs = 0;
+            double sumT = 0, sumH = 0, sumTs = 0, sumLat = 0, sumLon = 0;
             int n = 0, nh = 0;
             for (Station st : zone) {
                 if (st.warmOutlier || st.coldOutlier) continue;
                 if (near == null) near = st; // la zona está ordenada por distancia
                 sumT += st.temp;
                 sumTs += st.timestamp;
+                sumLat += st.lat;
+                sumLon += st.lon;
                 n++;
                 if (!Double.isNaN(st.humidity)) { sumH += st.humidity; nh++; }
             }
@@ -165,6 +180,8 @@ public class NetatmoClient {
                 avg.humidity = nh > 0 ? sumH / nh : Double.NaN;
                 avg.timestamp = Math.round(sumTs / n);
                 avg.averageCount = n;
+                avg.centerLat = sumLat / n; // centro de las estaciones de la media, para el nombre del barrio
+                avg.centerLon = sumLon / n;
                 avg.discarded = discarded;
                 avg.discardedTemps = discardedTemps;
                 avg.neighbours = zone.size();
@@ -187,9 +204,9 @@ public class NetatmoClient {
         b.append(String.format(l, "Comprobado a las %tR · radio %d m · %d estaciones · tolerancia ±%.1f °C",
                 new java.util.Date(), radius, all.size(), band));
         if (chosen.averageCount > 0) {
-            b.append(String.format(l, "\nParado: media de %d estaciones en rango = %.1f °C", chosen.averageCount, chosen.temp));
+            b.append(String.format(l, "\nMedia de %d estaciones = %.1f °C", chosen.averageCount, chosen.temp));
         } else if (!Double.isNaN(chosen.reference)) {
-            b.append(String.format(l, "\nMediana de la zona: %.1f °C · se elige la más baja en rango", chosen.reference));
+            b.append(String.format(l, "\nMediana de la zona: %.1f °C", chosen.reference));
         }
         int shown = 0;
         for (Station s : all) {
