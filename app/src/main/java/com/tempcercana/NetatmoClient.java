@@ -59,6 +59,18 @@ public class NetatmoClient {
         public boolean warmOutlier = false;
         /** Muy por debajo del resto de la zona (sensor roto o mojado): no se elige. */
         public boolean coldOutlier = false;
+        /** Si es mayor que 0, la temperatura es la media de este número de estaciones (estás parado). */
+        public int averageCount = 0;
+
+        Station copy() {
+            Station s = new Station();
+            s.temp = temp; s.distanceM = distanceM; s.city = city; s.street = street; s.timestamp = timestamp;
+            s.humidity = humidity; s.altitude = altitude; s.country = country; s.id = id; s.lat = lat; s.lon = lon;
+            s.pressure = pressure; s.rain60 = rain60; s.rain24 = rain24; s.rainLive = rainLive;
+            s.windStrength = windStrength; s.windAngle = windAngle; s.gustStrength = gustStrength; s.gustAngle = gustAngle;
+            s.reference = reference;
+            return s;
+        }
         /** Cuántas estaciones se han comparado. */
         public int neighbours = 0;
     }
@@ -83,6 +95,14 @@ public class NetatmoClient {
      * encima o por debajo de la zona) y, de las demás, se elige la de temperatura más baja.
      */
     public static Station nearest(Context c, double lat, double lon) throws Exception {
+        return nearest(c, lat, lon, false);
+    }
+
+    /**
+     * Igual, pero con {@code average} (estás parado) devuelve la MEDIA de todas las estaciones de la
+     * zona que están dentro de la tolerancia, en vez de la más fría.
+     */
+    public static Station nearest(Context c, double lat, double lon, boolean average) throws Exception {
         // Solo estaciones a 1 km como máximo: una única consulta que cubre ese radio
         // (1° de latitud ≈ 111 km; se deja margen para la longitud) y nunca se busca más lejos.
         int radius = Math.min(MAX_RADIUS_M, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", MAX_RADIUS_M));
@@ -124,6 +144,35 @@ public class NetatmoClient {
             if (best == null || st.temp < best.temp) best = st;
         }
         if (best == null) best = zone.get(0);
+
+        // Parado: media de las estaciones en rango (sin las retiradas). Los demás datos (calle,
+        // posición, presión, viento…) son los de la más cercana de ellas.
+        if (average) {
+            Station near = null;
+            double sumT = 0, sumH = 0, sumTs = 0;
+            int n = 0, nh = 0;
+            for (Station st : zone) {
+                if (st.warmOutlier || st.coldOutlier) continue;
+                if (near == null) near = st; // la zona está ordenada por distancia
+                sumT += st.temp;
+                sumTs += st.timestamp;
+                n++;
+                if (!Double.isNaN(st.humidity)) { sumH += st.humidity; nh++; }
+            }
+            if (near != null && n >= 2) {
+                Station avg = near.copy();
+                avg.temp = sumT / n;
+                avg.humidity = nh > 0 ? sumH / nh : Double.NaN;
+                avg.timestamp = Math.round(sumTs / n);
+                avg.averageCount = n;
+                avg.discarded = discarded;
+                avg.discardedTemps = discardedTemps;
+                avg.neighbours = zone.size();
+                saveComparison(c, zone, avg, radius, band);
+                return avg;
+            }
+        }
+
         best.discarded = discarded;
         best.discardedTemps = discardedTemps;
         best.neighbours = zone.size();
@@ -137,13 +186,17 @@ public class NetatmoClient {
         StringBuilder b = new StringBuilder();
         b.append(String.format(l, "Comprobado a las %tR · radio %d m · %d estaciones · tolerancia ±%.1f °C",
                 new java.util.Date(), radius, all.size(), band));
-        if (!Double.isNaN(chosen.reference)) {
+        if (chosen.averageCount > 0) {
+            b.append(String.format(l, "\nParado: media de %d estaciones en rango = %.1f °C", chosen.averageCount, chosen.temp));
+        } else if (!Double.isNaN(chosen.reference)) {
             b.append(String.format(l, "\nMediana de la zona: %.1f °C · se elige la más baja en rango", chosen.reference));
         }
         int shown = 0;
         for (Station s : all) {
             if (shown++ >= 15) break;
-            String mark = s == chosen ? "  ← ELEGIDA"
+            String mark = chosen.averageCount > 0
+                    ? (s.warmOutlier ? "  ↑ retirada (alta)" : s.coldOutlier ? "  ↓ retirada (baja)" : "  · en la media")
+                    : s == chosen ? "  ← ELEGIDA"
                     : s.warmOutlier ? "  ↑ retirada (alta)"
                     : s.coldOutlier ? "  ↓ retirada (baja)" : "";
             b.append(String.format(l, "\n%5.0f m   %5.1f °C%s", s.distanceM, s.temp, mark));

@@ -75,6 +75,8 @@ public class TempService extends Service {
     private static final float MOVE_TRIGGER_M = 400f;      // distancia recorrida para volver a consultar
     private static final long MOVE_MIN_GAP_MS = 60_000L;   // como mucho una consulta por minuto
     private volatile Location lastQueryLoc = null;
+    /** Posición de la consulta anterior, para saber si estás parado. */
+    private volatile Location prevLoc = null;
     private volatile long lastUpdateMs = 0;
 
     private boolean moveMode() {
@@ -384,7 +386,10 @@ public class TempService extends Service {
                 show(lastTempText, "Esperando ubicación…", null);
                 return nextRetry();
             }
-            NetatmoClient.Station s = NetatmoClient.nearest(this, loc.getLatitude(), loc.getLongitude());
+            // Parado (menos de 200 m desde la consulta anterior): media de la zona; en marcha, la más fría.
+            boolean stationary = prevLoc == null || loc.distanceTo(prevLoc) < 200;
+            prevLoc = loc;
+            NetatmoClient.Station s = NetatmoClient.nearest(this, loc.getLatitude(), loc.getLongitude(), stationary);
             if (s == null) {
                 show("--", "No hay estaciones Netatmo a menos de 1 km", null);
                 return intervalMs();
@@ -400,10 +405,16 @@ public class TempService extends Service {
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
                     + (Double.isNaN(s.humidity) ? "" : String.format(Locale.getDefault(), " · %.0f%% humedad", s.humidity));
-            String street = streetOf(s);
-            if (!street.isEmpty()) s.street = street;
-            String place = !s.street.isEmpty() ? s.street : s.city;
-            lcdStreet = place;
+            String place;
+            if (s.averageCount > 0) {
+                place = "Media de " + s.averageCount + " estaciones";
+                lcdStreet = "MEDIA " + s.averageCount + " EST.";
+            } else {
+                String street = streetOf(s);
+                if (!street.isEmpty()) s.street = street;
+                place = !s.street.isEmpty() ? s.street : s.city;
+                lcdStreet = place;
+            }
             StringBuilder addr = new StringBuilder(s.street);
             if (!s.city.isEmpty()) addr.append(addr.length() > 0 ? ", " : "").append(s.city);
             if (!s.country.isEmpty()) addr.append(" (").append(s.country).append(")");
