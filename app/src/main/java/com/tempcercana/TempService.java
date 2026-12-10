@@ -101,7 +101,8 @@ public class TempService extends Service {
     private volatile String goodTitle = null, goodText = null;
 
     private PendingIntent tickIntent() {
-        return PendingIntent.getService(this, 6, new Intent(this, TempService.class).setAction(ACTION_TICK),
+        // getForegroundService: la alarma puede volver a arrancar el servicio aunque el sistema lo haya cerrado.
+        return PendingIntent.getForegroundService(this, 6, new Intent(this, TempService.class).setAction(ACTION_TICK),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -203,7 +204,11 @@ public class TempService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
         if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("enabled", false)) {
-            stopSelf(); // el usuario lo detuvo: no revivir
+            // El usuario lo detuvo: no revivir. Si lo ha lanzado la alarma, Android exige pasar
+            // un instante a primer plano antes de pararse.
+            goForeground();
+            try { getSystemService(AlarmManager.class).cancel(tickIntent()); } catch (Exception ignored) {}
+            stopSelf();
             return START_NOT_STICKY;
         }
         // En las actualizaciones automáticas no se vuelve a pasar a primer plano: desde segundo plano
@@ -456,6 +461,7 @@ public class TempService extends Service {
             show(lastTempText, title, text);
             goodTitle = title;
             goodText = text;
+            watchStatus = "";
             postWatch(title, place, dist, time);
             broadcast(s, place, dist, time);
             retryDelay = RETRY_FIRST_MS;
@@ -465,10 +471,12 @@ public class TempService extends Service {
             if (isAuthError(e)) {
                 lastBig = null;
                 show(lastTempText, "Error de credenciales", e.getMessage() + " · genera un refresh token nuevo");
+                watchError("⚠ error de credenciales: genera un refresh token nuevo");
                 return intervalMs(); // reintentar enseguida no sirve
             }
             boolean net = isNetworkError(e);
             if (net) waitingForNetwork = true;
+            watchError(net ? "⚠ sin conexión, reintentando" : "⚠ error al actualizar, reintentando");
             if (goodTitle != null) {
                 // Mantener el último dato bueno mientras se reintenta.
                 show(lastTempText, goodTitle, goodText + (net ? " · sin conexión, reintentando…" : " · reintentando…"));
@@ -851,11 +859,26 @@ public class TempService extends Service {
      * Notificación aparte para el reloj (las fijas no se envían a los relojes), con una pantalla retro
      * que lo reúne todo. Se sustituye en cada actualización sin volver a sonar.
      */
+    private volatile String watchStatus = "";
+    private volatile String[] lastWatchArgs = null;
+
+    /** En modo notificación única, los errores se avisan en la notificación visible (con el último dato). */
+    private void watchError(String status) {
+        String[] a = lastWatchArgs;
+        watchStatus = status + " · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
+        if (a != null) postWatch(a[0], a[1], a[2], a[3]);
+    }
+
     private void postWatch(String title, String place, String dist, String time) {
         if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("watch_notif", false)) {
             getSystemService(NotificationManager.class).cancel(WATCH_ID);
             return;
         }
+        lastWatchArgs = new String[]{title, place, dist, time};
+        // Dato de la estación y hora de la última comprobación (o el aviso de error), para ver si actualiza.
+        String status = watchStatus.isEmpty()
+                ? "comprobado " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()) : watchStatus;
+        time = "dato " + time + " · " + status;
         String msg = title + "\n" + (place.isEmpty() ? "" : place + " · ") + "a " + dist + " · " + time;
         Notification.Builder b = new Notification.Builder(this, WATCH_CHANNEL)
                 // La temperatura va en el icono de esta notificación.
