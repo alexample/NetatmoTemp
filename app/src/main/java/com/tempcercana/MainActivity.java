@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private EditText clientId, clientSecret, refreshToken, interval, report;
     private EditText anomaly, tolerance;
     private TextView compare;
-    private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers;
+    private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto;
     private android.widget.RadioGroup viewMode;
     private static final String[] VIEW_MODES = {
             "Automático: parado, media de la zona; en marcha, la estación más fría",
@@ -124,6 +124,22 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(hideSvc);
+
+        Button gif = new Button(this);
+        gif.setText("Crear GIF (rótulo con la información) y compartir");
+        gif.setOnClickListener(v -> {
+            if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("enabled", false)) {
+                Toast.makeText(this, "Primero pulsa «Guardar e iniciar» y espera al primer dato", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "Creando el GIF…", Toast.LENGTH_SHORT).show();
+            startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_GIF));
+        });
+        root.addView(gif);
+        gifAuto = new CheckBox(this);
+        gifAuto.setText("Regenerar el GIF en cada actualización (Imágenes/NetatmoTemp/banner.gif)");
+        gifAuto.setChecked(p.getBoolean("gif_auto", false));
+        root.addView(gifAuto);
 
         retroLcd = new CheckBox(this);
         retroLcd.setText("Pantalla retro de móvil antiguo al desplegar la notificación");
@@ -242,6 +258,7 @@ public class MainActivity extends Activity {
                 j.put("filter_outliers", p.getBoolean("filter_outliers", true));
                 j.put("retro_lcd", p.getBoolean("retro_lcd", true));
                 j.put("watch_notif", p.getBoolean("watch_notif", false));
+                j.put("gif_auto", p.getBoolean("gif_auto", false));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
                 }
@@ -273,6 +290,7 @@ public class MainActivity extends Activity {
                 if (j.has("filter_outliers")) e.putBoolean("filter_outliers", j.optBoolean("filter_outliers", true));
                 if (j.has("retro_lcd")) e.putBoolean("retro_lcd", j.optBoolean("retro_lcd", true));
                 if (j.has("watch_notif")) e.putBoolean("watch_notif", j.optBoolean("watch_notif", false));
+                if (j.has("gif_auto")) e.putBoolean("gif_auto", j.optBoolean("gif_auto", false));
                 e.commit();
                 Toast.makeText(this, "Configuración importada. Pulsa «Guardar e iniciar»", Toast.LENGTH_LONG).show();
                 recreate(); // recargar los campos con los valores importados
@@ -318,6 +336,7 @@ public class MainActivity extends Activity {
                 .putBoolean("filter_outliers", filterOutliers.isChecked())
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
+                .putBoolean("gif_auto", gifAuto.isChecked())
                 .apply();
         shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
     }

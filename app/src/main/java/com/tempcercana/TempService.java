@@ -53,6 +53,7 @@ public class TempService extends Service {
     static final String CHANNEL = "temp_top";
     static final int NOTIF_ID = 1;
     static final String ACTION_REFRESH = "com.tempcercana.REFRESH";
+    static final String ACTION_GIF = "com.tempcercana.GIF";
 
     private Handler main;
     private HandlerThread workerThread;
@@ -250,6 +251,10 @@ public class TempService extends Service {
 
         if (running && ACTION_REPOST.equals(action)) {
             return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
+        }
+        if (running && ACTION_GIF.equals(action)) {
+            worker.post(() -> makeBanner(true));
+            return START_STICKY;
         }
         if (running && ACTION_REFRESH.equals(action)) startLocationUpdates();
         if (running && (ACTION_REFRESH.equals(action) || ACTION_TICK.equals(action))) {
@@ -493,6 +498,7 @@ public class TempService extends Service {
             goodText = text;
             watchStatus = "";
             postWatch(title, place, dist, time);
+            if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
             broadcast(s, place, dist, time);
             retryDelay = RETRY_FIRST_MS;
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
@@ -1180,6 +1186,85 @@ public class TempService extends Service {
      * Línea de la calle. Si cabe, una sola imagen centrada. Si no, varias imágenes que la van
      * desplazando un carácter cada vez (como un rótulo), con una pausa al principio y al final.
      */
+    /**
+     * GIF tipo rótulo: pantalla retro con cobertura, batería, icono y temperatura fijos y, arriba,
+     * una línea con toda la información que entra por la derecha y sale por la izquierda.
+     * Se guarda como Imágenes/NetatmoTemp/banner.gif; con {@code share}, se abre el menú de compartir.
+     */
+    private void makeBanner(boolean share) {
+        try {
+            if (Double.isNaN(lastTempValue)) return;
+            Locale l = Locale.getDefault();
+            WeatherClient.Forecast fc = forecast;
+            String icon = fc == null ? null : WeatherClient.icon(fc.code, fc.day);
+            double wind = lcdWind;
+            String wdir = lcdWindDir;
+            if (Double.isNaN(wind) && fc != null) {
+                wind = fc.curWind;
+                wdir = Double.isNaN(fc.curWindDir) ? "" : compass(fc.curWindDir);
+            }
+            StringBuilder info = new StringBuilder(lcdStreet);
+            info.append(String.format(l, " - %.1f°", lastTempValue));
+            if (!Double.isNaN(lcdHumidity)) info.append(String.format(l, " - HUMEDAD %.0f%%", lcdHumidity));
+            if (!Double.isNaN(lcdPressure)) info.append(String.format(l, " - PRESION %.0f HPA", lcdPressure));
+            if (!Double.isNaN(wind)) info.append(String.format(l, " - VIENTO %.0f KM/H %s", wind, wdir).trim());
+            if (!lcdTime.isEmpty()) info.append(" - DATO ").append(lcdTime);
+            List<Bitmap> frames = lcdBanner(info.toString(), String.format(l, "%.1f°", lastTempValue), icon,
+                    freshnessLevel(), lcdDistance);
+            byte[] gif = GifWriter.encode(frames, 7);
+            Uri uri = GifWriter.save(this, gif, "banner.gif");
+            if (share) {
+                Intent send = new Intent(Intent.ACTION_SEND)
+                        .setType("image/gif")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(send, "Compartir GIF").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+        } catch (Exception e) {
+            getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
+                    .putString("last_error", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date())
+                            + " · GIF: " + e.getClass().getSimpleName() + ": " + e.getMessage()).apply();
+        }
+    }
+
+    /** Fotogramas del rótulo: el texto avanza 2 puntos por fotograma dentro de la zona central. */
+    static List<Bitmap> lcdBanner(String info, String bigText, String icon, double battery, float distance) {
+        List<Bitmap> out = new ArrayList<>();
+        String t = lcdText(info.replace('.', ',')).trim();
+        int w = lcdWidth(t, 1);
+        for (int off = 0; off <= w + TICKER_W; off += 2) {
+            float[] ink = new float[LW * LH];
+            lcdBase(ink, battery, distance, false);
+            lcdBig(ink, bigText, icon);
+            float[] line = new float[LW * LH];
+            int x0 = TICKER_X0 + TICKER_W - off; // entra por la derecha
+            lcdDraw(line, t, x0 + w / 2, 4, 1);
+            for (int y = 0; y < LCD_STRIP_H; y++)
+                for (int x = TICKER_X0 - 1; x <= TICKER_X0 + TICKER_W && x < LW; x++)
+                    if (line[y * LW + x] > 0) ink[y * LW + x] = line[y * LW + x];
+            out.add(lcdRender(ink));
+        }
+        return out;
+    }
+
+    /** Icono del tiempo y temperatura grande, como en la pantalla principal. */
+    private static void lcdBig(float[] ink, String bigText, String icon) {
+        String l2 = lcdText(bigText.replace('.', ','));
+        int idx = -1;
+        for (int i = 0; icon != null && i < ICON_NAMES.length; i++) if (ICON_NAMES[i].equals(icon)) idx = i;
+        int cx = LW / 2, maxW = 74;
+        if (idx >= 0) {
+            String[] g = ICONS[idx];
+            for (int y = 0; y < g.length; y++)
+                for (int x = 0; x < g[y].length(); x++)
+                    if (g[y].charAt(x) == '#') ink[(14 + y) * LW + 13 + x] = 0.9f;
+            cx = 57;
+            maxW = 58;
+        }
+        int sc = lcdWidth(l2, 2) <= maxW ? 2 : 1;
+        lcdDraw(ink, l2, cx, sc == 2 ? 14 : 18, sc);
+    }
+
     static List<Bitmap> lcdTicker(String street) {
         List<Bitmap> out = new ArrayList<>();
         String t = lcdText(street).trim();
