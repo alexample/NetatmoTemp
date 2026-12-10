@@ -53,6 +53,8 @@ public class NetatmoClient {
         public List<String> discarded = new ArrayList<>();
         /** Temperaturas de las estaciones descartadas, para mostrarlas en la pantalla. */
         public List<Double> discardedTemps = new ArrayList<>();
+        /** Mediana de las vecinas con la que se comparó esta estación. */
+        public double reference = Double.NaN;
         /** Cuántas estaciones se han comparado. */
         public int neighbours = 0;
     }
@@ -63,10 +65,10 @@ public class NetatmoClient {
     }
 
     /** Busca la estación con temperatura más cercana, ampliando el radio si hace falta. */
-    /** Diferencia máxima con la mediana de las estaciones vecinas antes de considerar anómalo un dato. */
+    /** Diferencia por defecto con la mediana de las vecinas para considerar anómalo un dato (ajustable). */
     static final double ANOMALY_C = 3.0;
-    /** Cuántas estaciones vecinas se usan como referencia. */
-    private static final int NEIGHBOURS = 8;
+    /** Cuántas estaciones vecinas (las más cercanas) se usan como referencia. */
+    private static final int NEIGHBOURS = 6;
 
     /**
      * Estación más cercana con temperatura. Si su dato se aleja {@link #ANOMALY_C} °C o más de la
@@ -82,6 +84,7 @@ public class NetatmoClient {
         }
         if (all.isEmpty()) return null;
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
+        double limit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("anomaly_c", (float) ANOMALY_C);
 
         List<String> discarded = new ArrayList<>();
         List<Double> discardedTemps = new ArrayList<>();
@@ -95,7 +98,8 @@ public class NetatmoClient {
             // Con 2 vecinas ya se puede comparar; se descarta si se aparta 3 °C o más de su mediana.
             if (ref.size() >= 2) {
                 double med = median(ref);
-                if (Math.abs(cand.temp - med) >= ANOMALY_C) {
+                cand.reference = med;
+                if (Math.abs(cand.temp - med) >= limit) {
                     discarded.add(String.format(Locale.getDefault(),
                             "%.1f °C a %.0f m (las vecinas marcan %.1f °C)", cand.temp, cand.distanceM, med));
                     discardedTemps.add(cand.temp);
@@ -105,10 +109,30 @@ public class NetatmoClient {
             cand.discarded = discarded;
             cand.discardedTemps = discardedTemps;
             cand.neighbours = all.size();
+            saveComparison(c, all, cand, limit);
             return cand;
         }
         // Si todas parecen anómalas (no debería pasar), quedarse con la más cercana.
+        saveComparison(c, all, all.get(0), limit);
         return all.get(0);
+    }
+
+    /** Guarda la comparación para verla en Ajustes: estaciones cercanas, elegida y descartadas. */
+    private static void saveComparison(Context c, List<Station> all, Station chosen, double limit) {
+        Locale l = Locale.getDefault();
+        StringBuilder b = new StringBuilder();
+        b.append(String.format(l, "Comprobado a las %tR · margen %.1f °C", new java.util.Date(), limit));
+        if (!Double.isNaN(chosen.reference)) {
+            b.append(String.format(l, "\nReferencia (mediana de vecinas): %.1f °C", chosen.reference));
+        }
+        int shown = 0;
+        for (Station s : all) {
+            if (shown++ >= 10) break;
+            String mark = s == chosen ? "  ← ELEGIDA"
+                    : (s.distanceM < chosen.distanceM ? "  ✗ descartada" : "");
+            b.append(String.format(l, "\n%5.0f m   %5.1f °C%s", s.distanceM, s.temp, mark));
+        }
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("last_compare", b.toString()).apply();
     }
 
     private static double median(List<Double> v) {

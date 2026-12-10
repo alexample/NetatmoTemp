@@ -34,6 +34,8 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval, report;
+    private EditText anomaly;
+    private TextView compare;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif;
     private String shownRefresh = "";
 
@@ -66,6 +68,9 @@ public class MainActivity extends Activity {
         interval = field(root, "Intervalo de actualización (minutos, mín. 5)",
                 String.valueOf(p.getInt("interval_min", 10)), false);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
+        anomaly = field(root, "Descartar la estación si se aparta de las vecinas (°C)",
+                String.format(java.util.Locale.getDefault(), "%.1f", p.getFloat("anomaly_c", 3f)), false);
+        anomaly.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
 
         report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
                 String.valueOf(p.getInt("report_min", 60)), false);
@@ -153,6 +158,15 @@ public class MainActivity extends Activity {
                 + "actualizándose con la pantalla apagada.");
         root.addView(note);
 
+        TextView ch = new TextView(this);
+        ch.setPadding(0, pad * 2, 0, 0);
+        ch.setText(Html.fromHtml("<b>Estaciones cercanas (última comprobación)</b>", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(ch);
+        compare = new TextView(this);
+        compare.setTypeface(android.graphics.Typeface.MONOSPACE);
+        compare.setTextIsSelectable(true);
+        root.addView(compare);
+
         TextView ver = new TextView(this);
         ver.setPadding(0, pad, 0, 0);
         try {
@@ -194,6 +208,7 @@ public class MainActivity extends Activity {
                 for (String k : STR_KEYS) j.put(k, p.getString(k, ""));
                 j.put("expires_at", p.getLong("expires_at", 0));
                 j.put("interval_min", p.getInt("interval_min", 10));
+                j.put("anomaly_c", p.getFloat("anomaly_c", 3f));
                 j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 j.put("move_mode", p.getBoolean("move_mode", true));
@@ -215,6 +230,7 @@ public class MainActivity extends Activity {
                 for (String k : STR_KEYS) if (j.has(k)) e.putString(k, j.optString(k));
                 if (j.has("expires_at")) e.putLong("expires_at", j.optLong("expires_at"));
                 if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
+                if (j.has("anomaly_c")) e.putFloat("anomaly_c", (float) j.optDouble("anomaly_c", 3));
                 if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
@@ -242,12 +258,16 @@ public class MainActivity extends Activity {
         int rep = 0;
         try { rep = Integer.parseInt(report.getText().toString().trim()); } catch (Exception ignored) {}
         if (rep > 0) rep = Math.max(5, rep);
+        float an = 3f;
+        try { an = Math.max(0.5f, Float.parseFloat(anomaly.getText().toString().trim().replace(',', '.'))); }
+        catch (Exception ignored) {}
         int min = 10;
         try { min = Math.max(5, Integer.parseInt(interval.getText().toString().trim())); } catch (Exception ignored) {}
         e.putString("client_id", clientId.getText().toString().trim())
                 .putString("client_secret", clientSecret.getText().toString().trim())
                 .putString("refresh_token", rt)
                 .putInt("interval_min", min)
+                .putFloat("anomaly_c", an)
                 .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .putBoolean("move_mode", moveMode.isChecked())
@@ -283,6 +303,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (compare != null) {
+            compare.setText(getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE)
+                    .getString("last_compare", "Aún no hay datos. Pulsa «Guardar e iniciar» y vuelve en un momento."));
+        }
         // Al abrir la app, el servicio recupera el acceso a la ubicación (Android solo lo da en primer plano
         // tras un reinicio) y pide una posición nueva.
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
