@@ -1227,20 +1227,27 @@ public class TempService extends Service {
         }
     }
 
-    /** Fotogramas del rótulo: el texto avanza 2 puntos por fotograma dentro de la zona central. */
+    /**
+     * Fotogramas del rótulo: sin cobertura ni batería. Arriba, la temperatura grande y fija; abajo,
+     * una línea a todo lo ancho con el resto de datos, que avanza 2 puntos por fotograma.
+     */
     static List<Bitmap> lcdBanner(String info, String bigText, String icon, double battery, float distance) {
+        final int X0 = 2, X1 = LW - 3, LINE_Y = 30;
         List<Bitmap> out = new ArrayList<>();
         String t = lcdText(info.replace('.', ',')).trim();
-        int w = lcdWidth(t, 1);
-        for (int off = 0; off <= w + TICKER_W; off += 2) {
-            float[] ink = new float[LW * LH];
-            lcdBase(ink, battery, distance, false);
-            lcdBig(ink, bigText, icon);
+        int w = lcdWidth(t, 1), view = X1 - X0 + 1;
+        // Temperatura: lo más grande que quepa (x3; si no, x2).
+        float[] base = new float[LW * LH];
+        String big = lcdText(bigText.replace('.', ','));
+        if (lcdWidth(big, 3) <= view) lcdDraw(base, big, LW / 2, 3, 3);
+        else lcdDraw(base, big, LW / 2, 8, 2);
+        for (int off = 0; off <= w + view; off += 2) {
+            float[] ink = base.clone();
             float[] line = new float[LW * LH];
-            int x0 = TICKER_X0 + TICKER_W - off; // entra por la derecha
-            lcdDraw(line, t, x0 + w / 2, 4, 1);
-            for (int y = 0; y < LCD_STRIP_H; y++)
-                for (int x = TICKER_X0 - 1; x <= TICKER_X0 + TICKER_W && x < LW; x++)
+            int x0 = X0 + view - off; // entra por la derecha
+            lcdDraw(line, t, x0 + w / 2, LINE_Y, 1);
+            for (int y = LINE_Y; y < LINE_Y + 7; y++)
+                for (int x = X0; x <= X1; x++)
                     if (line[y * LW + x] > 0) ink[y * LW + x] = line[y * LW + x];
             out.add(lcdRender(ink));
         }
