@@ -118,7 +118,7 @@ public class NetatmoClient {
         // Solo estaciones a 1 km como máximo: una única consulta que cubre ese radio
         // (1° de latitud ≈ 111 km; se deja margen para la longitud) y nunca se busca más lejos.
         int radius = Math.min(MAX_RADIUS_M, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", MAX_RADIUS_M));
-        List<Station> all = query(c, lat, lon, radius / 111000.0 * 1.4);
+        List<Station> all = queryCached(c, lat, lon, radius / 111000.0 * 1.4);
         if (all.isEmpty()) return null;
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
         // 1) Estaciones de nuestro radio; si no hay ninguna, no se busca más lejos.
@@ -301,8 +301,27 @@ public class NetatmoClient {
      * Estación más cercana que tenga pluviómetro ("rain") o anemómetro ("wind"), para completar
      * el parte cuando la estación principal no mide esos datos. Amplía el radio hasta ~50 km.
      */
+    private static final java.util.Map<String, Object[]> extraCache = new java.util.HashMap<>();
+
+    /** Igual que nearestWithUncached, pero guardando el resultado 30 min (salvo que te muevas más de 2 km). */
     public static Station nearestWith(Context c, double lat, double lon, String kind) throws Exception {
-        double[] deltas = {0.05, 0.15, 0.45};
+        synchronized (extraCache) {
+            Object[] e = extraCache.get(kind);
+            if (e != null && System.currentTimeMillis() - (Long) e[1] < 30 * 60_000L) {
+                float[] d = new float[1];
+                Location.distanceBetween(lat, lon, (Double) e[2], (Double) e[3], d);
+                if (d[0] < 2000) return e[0] == null ? null : ((Station) e[0]).copy();
+            }
+        }
+        Station s = nearestWithUncached(c, lat, lon, kind);
+        synchronized (extraCache) {
+            extraCache.put(kind, new Object[]{s == null ? null : s.copy(), System.currentTimeMillis(), lat, lon});
+        }
+        return s;
+    }
+
+    private static Station nearestWithUncached(Context c, double lat, double lon, String kind) throws Exception {
+        double[] deltas = {0.05, 0.2}; // ~5 y ~20 km (dos consultas como mucho, por el ritmo de Netatmo)
         for (double d : deltas) {
             String url = PUBLIC_URL
                     + "?lat_ne=" + fmt(lat + d) + "&lon_ne=" + fmt(lon + d)
@@ -355,13 +374,58 @@ public class NetatmoClient {
     }
 
     /** GET autenticado, renovando el token si Netatmo lo rechaza. */
-    private static String fetch(Context c, String url) throws Exception {
+    // --- Control de ritmo: Netatmo responde 503 si se le piden datos de estaciones muy seguido ---
+    private static final long MIN_GAP_MS = 15_000L;      // pausa mínima entre consultas de estaciones
+    private static final long BLOCK_AFTER_503_MS = 120_000L;
+    private static long lastPublicCall = 0, blockedUntil = 0;
+
+    private static synchronized String fetch(Context c, String url) throws Exception {
+        long now = System.currentTimeMillis();
+        if (now < blockedUntil) {
+            throw new ApiException(503, "Netatmo (estaciones) HTTP 503: en pausa tras un rechazo, se reintentará");
+        }
+        long wait = lastPublicCall + MIN_GAP_MS - now;
+        if (wait > 0) Thread.sleep(wait);
+        lastPublicCall = System.currentTimeMillis();
         try {
             return get(url, accessToken(c, false));
         } catch (ApiException e) {
             if (e.httpCode == 401 || e.httpCode == 403) return get(url, accessToken(c, true));
+            if (e.httpCode >= 500) blockedUntil = System.currentTimeMillis() + BLOCK_AFTER_503_MS;
             throw e;
         }
+    }
+
+    // --- Caché de la última consulta de estaciones (3 min, si no te has movido más de 150 m) ---
+    private static final long CACHE_MS = 3 * 60_000L;
+    private static List<Station> cacheList = null;
+    private static double cacheLat, cacheLon;
+    private static long cacheAt = 0;
+
+    private static synchronized List<Station> queryCached(Context c, double lat, double lon, double d) throws Exception {
+        float[] dist = new float[1];
+        if (cacheList != null && System.currentTimeMillis() - cacheAt < CACHE_MS) {
+            Location.distanceBetween(lat, lon, cacheLat, cacheLon, dist);
+            if (dist[0] < 150) {
+                // Copias limpias (sin las marcas de la selección anterior), con la distancia a tu posición actual.
+                List<Station> out = new ArrayList<>();
+                for (Station s : cacheList) {
+                    Station k = s.copy();
+                    Location.distanceBetween(lat, lon, k.lat, k.lon, dist);
+                    k.distanceM = dist[0];
+                    out.add(k);
+                }
+                return out;
+            }
+        }
+        List<Station> fresh = query(c, lat, lon, d);
+        List<Station> keep = new ArrayList<>();
+        for (Station s : fresh) keep.add(s.copy());
+        cacheList = keep;
+        cacheLat = lat;
+        cacheLon = lon;
+        cacheAt = System.currentTimeMillis();
+        return fresh;
     }
 
     /** Presión, lluvia y viento de los demás módulos de la estación, si los tiene. */
