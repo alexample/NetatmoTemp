@@ -400,6 +400,14 @@ public class NetatmoClient {
     }
 
     /** Devuelve un access token válido, renovándolo con el refresh token si hace falta. */
+    /** ¿Este refresh token ya se usó (Netatmo lo ha sustituido por otro)? */
+    static boolean isUsedRefresh(Context c, String rt) {
+        if (rt == null || rt.isEmpty()) return false;
+        for (String u : c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("used_refresh", "").split("\n"))
+            if (u.equals(rt)) return true;
+        return false;
+    }
+
     static synchronized String accessToken(Context c, boolean force) throws Exception {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String at = p.getString("access_token", null);
@@ -420,10 +428,18 @@ public class NetatmoClient {
         if (j.has("error")) throw new Exception("Token: " + j.optString("error"));
 
         String newAt = j.getString("access_token");
-        // Netatmo rota el refresh token: hay que guardar el nuevo siempre.
+        String newRt = j.optString("refresh_token", rt);
+        // Netatmo rota el refresh token: hay que guardar el nuevo siempre y recordar el anterior
+        // como gastado, para no volver a usarlo nunca (Netatmo lo rechaza).
+        String used = p.getString("used_refresh", "");
+        if (!newRt.equals(rt)) {
+            used = rt + "\n" + used;
+            if (used.length() > 4000) used = used.substring(0, 4000);
+        }
         p.edit()
                 .putString("access_token", newAt)
-                .putString("refresh_token", j.optString("refresh_token", rt))
+                .putString("refresh_token", newRt)
+                .putString("used_refresh", used)
                 .putLong("expires_at", System.currentTimeMillis() + j.optLong("expires_in", 10800) * 1000)
                 .apply();
         return newAt;

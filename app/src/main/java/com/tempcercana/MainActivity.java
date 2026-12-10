@@ -255,7 +255,13 @@ public class MainActivity extends Activity {
                 }
                 JSONObject j = new JSONObject(bos.toString("UTF-8"));
                 SharedPreferences.Editor e = p.edit();
-                for (String k : STR_KEYS) if (j.has(k)) e.putString(k, j.optString(k));
+                for (String k : STR_KEYS) {
+                    if (!j.has(k)) continue;
+                    // No importar un token que Netatmo ya ha sustituido (dejaría la app sin acceso).
+                    if (k.equals("refresh_token") && NetatmoClient.isUsedRefresh(this, j.optString(k))) continue;
+                    if (k.equals("access_token") && NetatmoClient.isUsedRefresh(this, j.optString("refresh_token"))) continue;
+                    e.putString(k, j.optString(k));
+                }
                 if (j.has("expires_at")) e.putLong("expires_at", j.optLong("expires_at"));
                 if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
                 if (j.has("radius_m")) e.putInt("radius_m", j.optInt("radius_m", 1000));
@@ -280,9 +286,11 @@ public class MainActivity extends Activity {
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
         SharedPreferences.Editor e = p.edit();
         String rt = refreshToken.getText().toString().trim();
-        if (rt.equals(shownRefresh)) {
-            // El usuario no lo ha tocado: conservar el guardado, que el servicio puede haber renovado.
+        if (rt.equals(shownRefresh) || NetatmoClient.isUsedRefresh(this, rt)) {
+            // No lo ha cambiado el usuario, o es uno ya gastado (Netatmo lo sustituyó por otro):
+            // conservar el guardado, que es el vigente.
             rt = p.getString("refresh_token", rt);
+            refreshToken.setText(rt);
         } else {
             e.remove("access_token").remove("expires_at"); // credenciales nuevas: forzar renovación
         }
@@ -311,6 +319,7 @@ public class MainActivity extends Activity {
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
                 .apply();
+        shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
     }
 
     private void requestAndStart() {
@@ -340,6 +349,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // El servicio renueva el token: mostrar siempre el vigente (si no lo estás editando).
+        if (refreshToken != null && refreshToken.getText().toString().trim().equals(shownRefresh)) {
+            String cur = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("refresh_token", "");
+            refreshToken.setText(cur);
+            shownRefresh = cur;
+        }
         if (compare != null) {
             SharedPreferences pp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
             String err = pp.getString("last_error", "");
