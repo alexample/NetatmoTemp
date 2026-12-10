@@ -142,6 +142,32 @@ public class MainActivity extends Activity {
         gifAuto.setChecked(p.getBoolean("gif_auto", false));
         root.addView(gifAuto);
 
+        Button hist = new Button(this);
+        hist.setText("Exportar histórico (CSV por horas y muestras)");
+        hist.setOnClickListener(v -> new Thread(() -> {
+            try {
+                History h = new History(this);
+                java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+                android.net.Uri a = h.copyToDownloads(History.HOURS), b = h.copyToDownloads(History.RAW);
+                if (a != null) uris.add(a);
+                if (b != null) uris.add(b);
+                runOnUiThread(() -> {
+                    if (uris.isEmpty()) {
+                        Toast.makeText(this, "Aún no hay histórico", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Toast.makeText(this, "Guardado en Descargas/NetatmoTemp", Toast.LENGTH_LONG).show();
+                    Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/csv")
+                            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "Compartir histórico"));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start());
+        root.addView(hist);
+
         xEnabled = new CheckBox(this);
         xEnabled.setText("Preparar publicación en X a estas horas (aviso con el GIF; tú solo confirmas en X)");
         xEnabled.setChecked(p.getBoolean("x_enabled", false));

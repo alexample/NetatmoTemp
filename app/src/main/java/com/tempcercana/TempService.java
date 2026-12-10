@@ -79,6 +79,19 @@ public class TempService extends Service {
     /** Posición de la consulta anterior, para saber si estás parado. */
     private volatile Location prevLoc = null;
     private volatile String lastPlace = null;
+    /** Histórico de mediciones (ficheros CSV) y cambios en 1 h / 24 h. */
+    private History history;
+
+    private void record(Location loc, String place, String src, double temp, double hum, double pres,
+                        double rain1h, double rain24, double wind) {
+        if (history == null || loc == null) return;
+        History.Sample h = new History.Sample();
+        h.t = System.currentTimeMillis();
+        h.lat = loc.getLatitude(); h.lon = loc.getLongitude();
+        h.place = place == null ? "" : place; h.src = src;
+        h.temp = temp; h.hum = hum; h.pres = pres; h.rain1h = rain1h; h.rain24 = rain24; h.wind = wind;
+        history.add(h);
+    }
     /** Última posición usada, para la temperatura estimada si Netatmo no responde. */
     private volatile Location lastFixLoc = null;
 
@@ -106,6 +119,7 @@ public class TempService extends Service {
         show(lastTempText, title, text);
         watchStatus = "⚠ Netatmo no responde, temperatura estimada";
         postWatch(title, "Estimada (Open-Meteo)", "--", now);
+        record(loc, "Estimada (Open-Meteo)", "estimada", f.curTemp, f.curHum, Double.NaN, f.curPrecip, Double.NaN, f.curWind);
         return true;
     }
     private volatile long lastUpdateMs = 0;
@@ -191,6 +205,7 @@ public class TempService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        history = new History(this);
         try {
             getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(netCallback);
         } catch (Exception ignored) {}
@@ -508,6 +523,13 @@ public class TempService extends Service {
             goodText = text;
             watchStatus = "";
             postWatch(title, place, dist, time);
+            {   // Guardar en el histórico (lluvia y viento: los de la estación o, si no los mide, Open-Meteo).
+                WeatherClient.Forecast hf = forecast;
+                double r1 = !Double.isNaN(s.rain60) ? s.rain60 : (hf != null ? hf.curPrecip : Double.NaN);
+                double wv = !Double.isNaN(s.windStrength) ? s.windStrength : (hf != null ? hf.curWind : Double.NaN);
+                record(loc, place, s.averageCount > 0 ? "media de " + s.averageCount : "estacion",
+                        s.temp, s.humidity, s.pressure, r1, s.rain24, wv);
+            }
             if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
             lastPlace = place;
             if (pendingX) prepareX();
@@ -1183,8 +1205,8 @@ public class TempService extends Service {
      * nombre arriba (calle), dato grande en el centro (temperatura) y sobre abajo (parte reciente).
      * Se dibuja a 100x40 "píxeles" y se amplía x6 sin suavizado, con rejilla, sombra y luz de fondo.
      */
-    private static final String FONT_CHARS = "% 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZÑ-.,/:°'()";
-    private static final int[][] FONT = {{24,25,2,4,8,19,3},{0,0,0,0,0,0,0},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{14,17,17,17,31,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31},{13,22,17,25,21,19,17},{0,0,0,31,0,0,0},{0,0,0,0,0,12,12},{0,0,0,0,12,4,8},{0,1,2,4,8,16,0},{0,12,12,0,12,12,0},{12,18,18,12,0,0,0},{4,4,8,0,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8}};
+    private static final String FONT_CHARS = "+% 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZÑ-.,/:°'()";
+    private static final int[][] FONT = {{0,4,4,31,4,4,0},{24,25,2,4,8,19,3},{0,0,0,0,0,0,0},{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{14,17,17,17,31,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31},{13,22,17,25,21,19,17},{0,0,0,31,0,0,0},{0,0,0,0,0,12,12},{0,0,0,0,12,4,8},{0,1,2,4,8,16,0},{0,12,12,0,12,12,0},{12,18,18,12,0,0,0},{4,4,8,0,0,0,0},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8}};
 
     private static final int LW = 100, LH = 40;
     /** Franja central que se desplaza (columnas 11 a 86); fuera quedan cobertura y batería. */
@@ -1217,6 +1239,16 @@ public class TempService extends Service {
             }
             StringBuilder info = new StringBuilder(lcdStreet);
             info.append(String.format(l, " - %.1f°", lastTempValue));
+            if (history != null) {
+                // Cambios en 1 h y 24 h (con signo) y lluvia acumulada en 24 h, del histórico.
+                double[] dt = history.change(false), dp = history.change(true);
+                if (!Double.isNaN(dt[0]) || !Double.isNaN(dt[1]))
+                    info.append(" - TEMP 1H ").append(signed(dt[0], 1)).append(" 24H ").append(signed(dt[1], 1));
+                if (!Double.isNaN(dp[0]) || !Double.isNaN(dp[1]))
+                    info.append(" - PRES 1H ").append(signed(dp[0], 1)).append(" 24H ").append(signed(dp[1], 1));
+                double r24 = history.rain24();
+                if (!Double.isNaN(r24)) info.append(String.format(l, " - LLUVIA 24H %.1f MM", r24));
+            }
             if (!Double.isNaN(lcdHumidity)) info.append(String.format(l, " - HUMEDAD %.0f%%", lcdHumidity));
             if (!Double.isNaN(lcdPressure)) info.append(String.format(l, " - PRESION %.0f HPA", lcdPressure));
             if (!Double.isNaN(wind)) info.append(String.format(l, " - VIENTO %.0f KM/H %s", wind, wdir).trim());
@@ -1325,6 +1357,12 @@ public class TempService extends Service {
                 .addAction(new Notification.Action.Builder((Icon) null, "Publicar en X", pi).build())
                 .build();
         main.post(() -> getSystemService(NotificationManager.class).notify(X_NOTIF_ID, n));
+    }
+
+    private static String signed(double v, int dec) {
+        if (Double.isNaN(v)) return "--";
+        String s = String.format(Locale.getDefault(), "%." + dec + "f", Math.abs(v));
+        return (v > 0.05 ? "+" : v < -0.05 ? "-" : "") + s;
     }
 
     /**
