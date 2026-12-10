@@ -1314,6 +1314,17 @@ public class TempService extends Service {
         }
     }
 
+    /** Longitud aproximada para X: los caracteres fuera del plano básico (emoji) cuentan doble. */
+    private static int xLength(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            n += (cp > 0x2000) ? 2 : 1;
+            i += Character.charCount(cp);
+        }
+        return n;
+    }
+
     /** Crea el GIF con el último dato y avisa con un botón que abre X con el GIF y el texto ya puestos. */
     private void prepareX() {
         if (Double.isNaN(lastTempValue)) { pendingX = true; return; } // se hará con el primer dato
@@ -1331,7 +1342,26 @@ public class TempService extends Service {
         if (!Double.isNaN(lcdPressure)) t.append(String.format(l, " · %.0f hPa", lcdPressure));
         if (!Double.isNaN(wind)) t.append(String.format(l, " · 💨 %.0f km/h", wind));
         if (!lcdTime.isEmpty()) t.append(" · ").append(lcdTime);
-        t.append(" (estaciones Netatmo) #tiempo");
+        // Tiempo actual y previsión de las próximas horas (cada 3 h), de Open-Meteo.
+        if (fc != null) {
+            String now = WeatherClient.describe(fc.code);
+            if (!now.isEmpty()) t.append("\nAhora: ").append(WeatherClient.emoji(fc.code, fc.day)).append(" ").append(now);
+            if (fc.temps != null && fc.temps.length > 3) {
+                StringBuilder pr = new StringBuilder();
+                for (int i = 3; i < fc.temps.length; i += 3) {
+                    if (Double.isNaN(fc.temps[i])) continue;
+                    if (pr.length() > 0) pr.append(" · ");
+                    pr.append(String.format(l, "%02dh %s %.0f°", fc.hours[i],
+                            fc.codes == null ? "" : WeatherClient.emoji(fc.codes[i], fc.days[i]), fc.temps[i]));
+                    if (fc.probs[i] >= 20) pr.append(String.format(l, " %d%%", fc.probs[i]));
+                }
+                if (pr.length() > 0) t.append("\nPróximas horas: ").append(pr);
+            }
+        }
+        // X admite 280 caracteres (los emoji cuentan doble): recortar si hace falta.
+        String tag = " #tiempo";
+        if (xLength(t + tag) <= 280) t.append(tag);
+        while (xLength(t.toString()) > 280 && t.length() > 0) t.setLength(t.length() - 1);
 
         Intent send = new Intent(Intent.ACTION_SEND)
                 .setType("image/gif")

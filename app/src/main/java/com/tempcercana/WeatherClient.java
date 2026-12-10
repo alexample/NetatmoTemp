@@ -21,6 +21,8 @@ public class WeatherClient {
         public int[] hours;       // hora local de cada punto
         public double[] temps;    // °C
         public int[] probs;       // probabilidad de lluvia, %
+        public int[] codes;       // estado del cielo de cada hora (código WMO)
+        public boolean[] days;    // si esa hora es de día
         public long fetchedAt;
         public double lat, lon;
         // Tiempo actual de Open-Meteo, para cuando la estación no mide viento o lluvia.
@@ -35,7 +37,7 @@ public class WeatherClient {
     public static Forecast fetch(double lat, double lon) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability"
+                        + "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
                         + "&forecast_hours=12&timezone=auto", lat, lon);
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(15000);
@@ -67,11 +69,16 @@ public class WeatherClient {
             f.hours = new int[n];
             f.temps = new double[n];
             f.probs = new int[n];
+            f.codes = new int[n];
+            f.days = new boolean[n];
+            JSONArray wc = h.optJSONArray("weather_code"), dy = h.optJSONArray("is_day");
             for (int i = 0; i < n; i++) {
                 String ts = time.getString(i); // "2026-12-07T01:00"
                 f.hours[i] = Integer.parseInt(ts.substring(11, 13));
                 f.temps[i] = t.optDouble(i, Double.NaN);
                 f.probs[i] = p == null || p.isNull(i) ? 0 : p.optInt(i, 0);
+                f.codes[i] = wc == null || wc.isNull(i) ? -1 : wc.optInt(i, -1);
+                f.days[i] = dy == null || dy.optInt(i, 1) == 1;
             }
             f.fetchedAt = System.currentTimeMillis();
             f.lat = lat;
@@ -80,6 +87,40 @@ public class WeatherClient {
         } finally {
             con.disconnect();
         }
+    }
+
+    /** Descripción en español del código WMO. */
+    public static String describe(int code) {
+        if (code == 0) return "Despejado";
+        if (code == 1) return "Poco nuboso";
+        if (code == 2) return "Parcialmente nublado";
+        if (code == 3) return "Cubierto";
+        if (code == 45 || code == 48) return "Niebla";
+        if (code >= 51 && code <= 55) return "Llovizna";
+        if (code == 56 || code == 57) return "Llovizna helada";
+        if (code == 61) return "Lluvia débil";
+        if (code == 63) return "Lluvia";
+        if (code == 65) return "Lluvia fuerte";
+        if (code == 66 || code == 67) return "Lluvia helada";
+        if (code >= 71 && code <= 75) return "Nieve";
+        if (code == 77) return "Granizo fino";
+        if (code >= 80 && code <= 82) return "Chubascos";
+        if (code == 85 || code == 86) return "Chubascos de nieve";
+        if (code == 95) return "Tormenta";
+        if (code == 96 || code == 99) return "Tormenta con granizo";
+        return "";
+    }
+
+    /** Emoji del estado del cielo. */
+    public static String emoji(int code, boolean day) {
+        if (code == 0) return day ? "☀️" : "🌙";
+        if (code == 1 || code == 2) return day ? "⛅" : "☁️";
+        if (code == 3) return "☁️";
+        if (code == 45 || code == 48) return "🌫️";
+        if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "🌧️";
+        if ((code >= 71 && code <= 77) || code == 85 || code == 86) return "🌨️";
+        if (code >= 95) return "⛈️";
+        return "";
     }
 
     /** Icono según el código WMO. */
