@@ -28,12 +28,14 @@ public class WeatherClient {
         public double curWind = Double.NaN;      // km/h
         public double curWindDir = Double.NaN;   // grados
         public double curGust = Double.NaN;      // km/h
+        public double curTemp = Double.NaN;      // °C (estimación del modelo, no una estación)
+        public double curHum = Double.NaN;       // %
     }
 
     public static Forecast fetch(double lat, double lon) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability"
+                        + "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability"
                         + "&forecast_hours=12&timezone=auto", lat, lon);
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(15000);
@@ -55,6 +57,8 @@ public class WeatherClient {
             f.curWind = cur.optDouble("wind_speed_10m", Double.NaN);
             f.curWindDir = cur.optDouble("wind_direction_10m", Double.NaN);
             f.curGust = cur.optDouble("wind_gusts_10m", Double.NaN);
+            f.curTemp = cur.optDouble("temperature_2m", Double.NaN);
+            f.curHum = cur.optDouble("relative_humidity_2m", Double.NaN);
             JSONObject h = j.getJSONObject("hourly");
             JSONArray time = h.getJSONArray("time");
             JSONArray t = h.getJSONArray("temperature_2m");

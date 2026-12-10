@@ -77,6 +77,35 @@ public class TempService extends Service {
     private volatile Location lastQueryLoc = null;
     /** Posición de la consulta anterior, para saber si estás parado. */
     private volatile Location prevLoc = null;
+    /** Última posición usada, para la temperatura estimada si Netatmo no responde. */
+    private volatile Location lastFixLoc = null;
+
+    /**
+     * Respaldo cuando Netatmo no responde: temperatura y humedad estimadas por Open-Meteo para tu
+     * zona, marcadas como estimadas. Devuelve false si tampoco hay dato de Open-Meteo.
+     */
+    private boolean showEstimate(Location loc) {
+        try {
+            forecast = WeatherClient.fetch(loc.getLatitude(), loc.getLongitude());
+        } catch (Exception ignored) {}
+        WeatherClient.Forecast f = forecast;
+        if (f == null || Double.isNaN(f.curTemp)) return false;
+        Locale l = Locale.getDefault();
+        lastTempValue = f.curTemp;
+        lastTempText = String.format(l, "%.1f°", f.curTemp);
+        lcdHumidity = f.curHum;
+        lcdStreet = "ESTIMADA";
+        lcdDataTs = 0;
+        String now = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
+        String title = String.format(l, "%.1f °C estimada", f.curTemp)
+                + (Double.isNaN(f.curHum) ? "" : String.format(l, " · %.0f%% humedad", f.curHum));
+        String text = "Netatmo no responde · dato de Open-Meteo · " + now;
+        lastBig = text;
+        show(lastTempText, title, text);
+        watchStatus = "⚠ Netatmo no responde, temperatura estimada";
+        postWatch(title, "Estimada (Open-Meteo)", "--", now);
+        return true;
+    }
     private volatile long lastUpdateMs = 0;
 
     private boolean moveMode() {
@@ -397,6 +426,7 @@ public class TempService extends Service {
             // Tipo elegido en Ajustes; 0 = automático (parado: media; en marcha: la más fría).
             int mode = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getInt("view_mode", 0);
             if (mode == 0) mode = stationary ? NetatmoClient.MODE_AVERAGE : NetatmoClient.MODE_COLDEST;
+            lastFixLoc = loc;
             NetatmoClient.Station s = NetatmoClient.select(this, loc.getLatitude(), loc.getLongitude(), mode);
             if (s == null) {
                 show("--", "No hay estaciones Netatmo a menos de 1 km", null);
@@ -490,6 +520,13 @@ public class TempService extends Service {
             }
             boolean net = isNetworkError(e);
             if (net) waitingForNetwork = true;
+            boolean serverDown = e instanceof NetatmoClient.ApiException && ((NetatmoClient.ApiException) e).httpCode >= 500;
+            // Netatmo no responde: mostrar la temperatura estimada de Open-Meteo mientras tanto.
+            if (serverDown && lastFixLoc != null && showEstimate(lastFixLoc)) {
+                retryDelay = Math.max(retryDelay, 2 * 60_000L); // no insistir demasiado a un servidor caído
+                return nextRetry();
+            }
+            if (serverDown) retryDelay = Math.max(retryDelay, 2 * 60_000L);
             String msg = String.valueOf(e.getMessage());
             if (msg.length() > 60) msg = msg.substring(0, 60) + "…";
             watchError(net ? "⚠ sin conexión, reintentando" : "⚠ " + msg + ", reintentando");

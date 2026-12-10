@@ -464,7 +464,10 @@ public class NetatmoClient {
                 text = bos.toString("UTF-8");
             }
             if (code >= 400) {
-                String msg = "HTTP " + code;
+                // Indicar qué petición ha fallado: el token o la de estaciones (getpublicdata).
+                String path = con.getURL().getPath();
+                String what = path.contains("oauth2") ? "token" : path.contains("getpublicdata") ? "estaciones" : path;
+                String msg = "Netatmo (" + what + ") HTTP " + code;
                 try {
                     JSONObject e = new JSONObject(text);
                     Object err = e.opt("error");
