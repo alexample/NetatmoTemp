@@ -77,8 +77,6 @@ public class NetatmoClient {
     private static final int NEIGHBOURS = 6;
     /** Estaciones usadas para calcular la mediana y la dispersión de la zona. */
     private static final int POOL = 12;
-    /** Una estación es "caliente" si supera la mediana de la zona en más de WARM_K dispersiones (mín. WARM_MIN_C). */
-    private static final double WARM_K = 1.5, WARM_MIN_C = 2.0;
 
     /**
      * Estación elegida: dentro del radio configurado, se retiran las que se salen de rango (muy por
@@ -96,17 +94,15 @@ public class NetatmoClient {
         for (Station st : all) if (st.distanceM <= radius) zone.add(st);
         if (zone.isEmpty()) return null;
 
-        // 2) Fuera de rango: mediana y dispersión robusta (desviación mediana absoluta x 1,4826).
-        //    Se retira la que se aparte de la mediana más de 1,5 dispersiones (mínimo 2 °C), por arriba
-        //    (sensor al sol) o por abajo (sensor roto o mojado). Dos pasadas.
+        // 2) Fuera de rango: se retira la que se aparte de la mediana de la zona más de la tolerancia
+        //    elegida en Ajustes, por arriba (sensor al sol) o por abajo (sensor roto o mojado).
+        //    Dos pasadas: la segunda con la mediana ya sin las retiradas.
+        double band = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("tolerance_c", 3f);
         for (int pass = 0; pass < 2; pass++) {
             List<Double> t = new ArrayList<>();
             for (Station st : zone) if (!st.warmOutlier && !st.coldOutlier) t.add(st.temp);
-            if (t.size() < 4) break; // con muy pocas no hay estadística fiable
+            if (t.size() < 3) break; // con muy pocas no se puede saber cuál está mal
             double med = median(t);
-            List<Double> dev = new ArrayList<>();
-            for (double v : t) dev.add(Math.abs(v - med));
-            double band = Math.max(WARM_MIN_C, WARM_K * 1.4826 * median(dev));
             for (Station st : zone) {
                 if (st.temp > med + band) st.warmOutlier = true;
                 if (st.temp < med - band) st.coldOutlier = true;
@@ -131,15 +127,16 @@ public class NetatmoClient {
         best.discarded = discarded;
         best.discardedTemps = discardedTemps;
         best.neighbours = zone.size();
-        saveComparison(c, zone, best, radius);
+        saveComparison(c, zone, best, radius, band);
         return best;
     }
 
     /** Guarda la comparación para verla en Ajustes: estaciones cercanas, elegida y descartadas. */
-    private static void saveComparison(Context c, List<Station> all, Station chosen, int radius) {
+    private static void saveComparison(Context c, List<Station> all, Station chosen, int radius, double band) {
         Locale l = Locale.getDefault();
         StringBuilder b = new StringBuilder();
-        b.append(String.format(l, "Comprobado a las %tR · radio %d m · %d estaciones", new java.util.Date(), radius, all.size()));
+        b.append(String.format(l, "Comprobado a las %tR · radio %d m · %d estaciones · tolerancia ±%.1f °C",
+                new java.util.Date(), radius, all.size(), band));
         if (!Double.isNaN(chosen.reference)) {
             b.append(String.format(l, "\nMediana de la zona: %.1f °C · se elige la más baja en rango", chosen.reference));
         }

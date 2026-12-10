@@ -34,7 +34,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval, report;
-    private EditText anomaly;
+    private EditText anomaly, tolerance;
     private TextView compare;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif;
     private String shownRefresh = "";
@@ -71,6 +71,9 @@ public class MainActivity extends Activity {
         anomaly = field(root, "Radio de búsqueda en metros (máx. 1000): se elige la estación más fría",
                 String.valueOf(p.getInt("radius_m", 1000)), false);
         anomaly.setInputType(InputType.TYPE_CLASS_NUMBER);
+        tolerance = field(root, "Tolerancia máxima respecto a la mediana de la zona (°C): fuera de ella se retira",
+                String.format(java.util.Locale.getDefault(), "%.1f", p.getFloat("tolerance_c", 3f)), false);
+        tolerance.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
 
         report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
                 String.valueOf(p.getInt("report_min", 60)), false);
@@ -209,6 +212,7 @@ public class MainActivity extends Activity {
                 j.put("expires_at", p.getLong("expires_at", 0));
                 j.put("interval_min", p.getInt("interval_min", 10));
                 j.put("radius_m", p.getInt("radius_m", 1000));
+                j.put("tolerance_c", p.getFloat("tolerance_c", 3f));
                 j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 j.put("move_mode", p.getBoolean("move_mode", true));
@@ -231,6 +235,7 @@ public class MainActivity extends Activity {
                 if (j.has("expires_at")) e.putLong("expires_at", j.optLong("expires_at"));
                 if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
                 if (j.has("radius_m")) e.putInt("radius_m", j.optInt("radius_m", 1000));
+                if (j.has("tolerance_c")) e.putFloat("tolerance_c", (float) j.optDouble("tolerance_c", 3));
                 if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
@@ -261,6 +266,9 @@ public class MainActivity extends Activity {
         int radius = 1000;
         try { radius = Math.max(200, Math.min(NetatmoClient.MAX_RADIUS_M, Integer.parseInt(anomaly.getText().toString().trim()))); }
         catch (Exception ignored) {}
+        float tol = 3f;
+        try { tol = Math.max(0.5f, Math.min(15f, Float.parseFloat(tolerance.getText().toString().trim().replace(',', '.')))); }
+        catch (Exception ignored) {}
         int min = 10;
         try { min = Math.max(5, Integer.parseInt(interval.getText().toString().trim())); } catch (Exception ignored) {}
         e.putString("client_id", clientId.getText().toString().trim())
@@ -268,6 +276,7 @@ public class MainActivity extends Activity {
                 .putString("refresh_token", rt)
                 .putInt("interval_min", min)
                 .putInt("radius_m", radius)
+                .putFloat("tolerance_c", tol)
                 .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .putBoolean("move_mode", moveMode.isChecked())
