@@ -68,9 +68,9 @@ public class MainActivity extends Activity {
         interval = field(root, "Intervalo de actualización (minutos, mín. 5)",
                 String.valueOf(p.getInt("interval_min", 10)), false);
         interval.setInputType(InputType.TYPE_CLASS_NUMBER);
-        anomaly = field(root, "Descartar la estación si se aparta de las vecinas (°C)",
-                String.format(java.util.Locale.getDefault(), "%.1f", p.getFloat("anomaly_c", 3f)), false);
-        anomaly.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        anomaly = field(root, "Radio de búsqueda (metros): se elige la estación más fría de la zona",
+                String.valueOf(p.getInt("radius_m", 1000)), false);
+        anomaly.setInputType(InputType.TYPE_CLASS_NUMBER);
 
         report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
                 String.valueOf(p.getInt("report_min", 60)), false);
@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
                 for (String k : STR_KEYS) j.put(k, p.getString(k, ""));
                 j.put("expires_at", p.getLong("expires_at", 0));
                 j.put("interval_min", p.getInt("interval_min", 10));
-                j.put("anomaly_c", p.getFloat("anomaly_c", 3f));
+                j.put("radius_m", p.getInt("radius_m", 1000));
                 j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 j.put("move_mode", p.getBoolean("move_mode", true));
@@ -230,7 +230,7 @@ public class MainActivity extends Activity {
                 for (String k : STR_KEYS) if (j.has(k)) e.putString(k, j.optString(k));
                 if (j.has("expires_at")) e.putLong("expires_at", j.optLong("expires_at"));
                 if (j.has("interval_min")) e.putInt("interval_min", j.optInt("interval_min", 10));
-                if (j.has("anomaly_c")) e.putFloat("anomaly_c", (float) j.optDouble("anomaly_c", 3));
+                if (j.has("radius_m")) e.putInt("radius_m", j.optInt("radius_m", 1000));
                 if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
@@ -258,8 +258,8 @@ public class MainActivity extends Activity {
         int rep = 0;
         try { rep = Integer.parseInt(report.getText().toString().trim()); } catch (Exception ignored) {}
         if (rep > 0) rep = Math.max(5, rep);
-        float an = 3f;
-        try { an = Math.max(0.5f, Float.parseFloat(anomaly.getText().toString().trim().replace(',', '.'))); }
+        int radius = 1000;
+        try { radius = Math.max(200, Math.min(20000, Integer.parseInt(anomaly.getText().toString().trim()))); }
         catch (Exception ignored) {}
         int min = 10;
         try { min = Math.max(5, Integer.parseInt(interval.getText().toString().trim())); } catch (Exception ignored) {}
@@ -267,7 +267,7 @@ public class MainActivity extends Activity {
                 .putString("client_secret", clientSecret.getText().toString().trim())
                 .putString("refresh_token", rt)
                 .putInt("interval_min", min)
-                .putFloat("anomaly_c", an)
+                .putInt("radius_m", radius)
                 .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .putBoolean("move_mode", moveMode.isChecked())

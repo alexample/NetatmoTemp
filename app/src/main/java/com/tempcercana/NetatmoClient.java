@@ -57,6 +57,8 @@ public class NetatmoClient {
         public double reference = Double.NaN;
         /** Muy por encima del resto de la zona: no se elige ni cuenta en la mediana. */
         public boolean warmOutlier = false;
+        /** Muy por debajo del resto de la zona (sensor roto o mojado): no se elige. */
+        public boolean coldOutlier = false;
         /** Cuántas estaciones se han comparado. */
         public int neighbours = 0;
     }
@@ -77,11 +79,13 @@ public class NetatmoClient {
     private static final double WARM_K = 1.5, WARM_MIN_C = 2.0;
 
     /**
-     * Estación más cercana con temperatura. Si su dato se aleja {@link #ANOMALY_C} °C o más de la
-     * mediana de las estaciones vecinas, se descarta y se pasa a la siguiente más próxima.
+     * Estación elegida: dentro del radio configurado, se retiran las que se salen de rango (muy por
+     * encima o por debajo de la zona) y, de las demás, se elige la de temperatura más baja.
      */
     public static Station nearest(Context c, double lat, double lon) throws Exception {
-        double[] deltas = {0.03, 0.1, 0.3}; // ~3 km, ~10 km, ~30 km
+        // La primera zona de búsqueda cubre al menos el radio configurado (1° de latitud ≈ 111 km).
+        double r0 = Math.max(0.03, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", 1000) / 111000.0 * 1.4);
+        double[] deltas = {r0, Math.max(0.1, r0 * 2), Math.max(0.3, r0 * 4)};
         List<Station> all = new ArrayList<>();
         for (int k = 0; k < deltas.length; k++) {
             all = query(c, lat, lon, deltas[k]);
@@ -90,76 +94,66 @@ public class NetatmoClient {
         }
         if (all.isEmpty()) return null;
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
-        double limit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("anomaly_c", (float) ANOMALY_C);
+        int radius = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", 1000);
 
-        // 1) Estaciones "calientes" de la zona: muy por encima del resto (típico de sensores al sol).
-        //    Se calcula con las 12 más cercanas: mediana y dispersión robusta (desviación mediana
-        //    absoluta x 1,4826). Se retiran las que superan la mediana en más de 1,5 veces la
-        //    dispersión, y como mínimo 2 °C. Solo hacia arriba. Dos pasadas.
-        int pool = Math.min(POOL, all.size());
+        // 1) Estaciones de nuestro radio (si hay menos de 3, las 5 más cercanas).
+        List<Station> zone = new ArrayList<>();
+        for (Station st : all) if (st.distanceM <= radius) zone.add(st);
+        if (zone.size() < 3) zone = new ArrayList<>(all.subList(0, Math.min(5, all.size())));
+
+        // 2) Fuera de rango: mediana y dispersión robusta (desviación mediana absoluta x 1,4826).
+        //    Se retira la que se aparte de la mediana más de 1,5 dispersiones (mínimo 2 °C), por arriba
+        //    (sensor al sol) o por abajo (sensor roto o mojado). Dos pasadas.
         for (int pass = 0; pass < 2; pass++) {
             List<Double> t = new ArrayList<>();
-            for (int i = 0; i < pool; i++) if (!all.get(i).warmOutlier) t.add(all.get(i).temp);
+            for (Station st : zone) if (!st.warmOutlier && !st.coldOutlier) t.add(st.temp);
             if (t.size() < 4) break; // con muy pocas no hay estadística fiable
             double med = median(t);
             List<Double> dev = new ArrayList<>();
             for (double v : t) dev.add(Math.abs(v - med));
-            double sigma = 1.4826 * median(dev);
-            double thr = med + Math.max(WARM_MIN_C, WARM_K * sigma);
-            for (int i = 0; i < pool; i++) if (all.get(i).temp > thr) all.get(i).warmOutlier = true;
+            double band = Math.max(WARM_MIN_C, WARM_K * 1.4826 * median(dev));
+            for (Station st : zone) {
+                if (st.temp > med + band) st.warmOutlier = true;
+                if (st.temp < med - band) st.coldOutlier = true;
+                st.reference = med;
+            }
         }
 
-        // 2) La más cercana que no sea "caliente" y que no se aparte de sus vecinas más del margen.
+        // 3) De las que quedan, la de temperatura más baja (si empatan, la más cercana).
+        Station best = null;
         List<String> discarded = new ArrayList<>();
         List<Double> discardedTemps = new ArrayList<>();
-        for (int i = 0; i < all.size(); i++) {
-            Station cand = all.get(i);
-            if (cand.warmOutlier) {
-                discarded.add(String.format(Locale.getDefault(),
-                        "%.1f °C a %.0f m (muy por encima de la zona)", cand.temp, cand.distanceM));
-                discardedTemps.add(cand.temp);
+        for (Station st : zone) {
+            if (st.warmOutlier || st.coldOutlier) {
+                discarded.add(String.format(Locale.getDefault(), "%.1f °C a %.0f m (%s)", st.temp, st.distanceM,
+                        st.warmOutlier ? "demasiado alta" : "demasiado baja"));
+                discardedTemps.add(st.temp);
                 continue;
             }
-            List<Double> ref = new ArrayList<>();
-            for (Station o : all) {
-                if (o != cand && !o.warmOutlier) ref.add(o.temp); // las calientes no cuentan en la mediana
-                if (ref.size() >= NEIGHBOURS) break;
-            }
-            if (ref.size() >= 2) {
-                double med = median(ref);
-                cand.reference = med;
-                if (Math.abs(cand.temp - med) >= limit) {
-                    discarded.add(String.format(Locale.getDefault(),
-                            "%.1f °C a %.0f m (las vecinas marcan %.1f °C)", cand.temp, cand.distanceM, med));
-                    discardedTemps.add(cand.temp);
-                    continue;
-                }
-            }
-            cand.discarded = discarded;
-            cand.discardedTemps = discardedTemps;
-            cand.neighbours = all.size();
-            saveComparison(c, all, cand, limit);
-            return cand;
+            if (best == null || st.temp < best.temp) best = st;
         }
-        // Si todas parecen anómalas (no debería pasar), quedarse con la más cercana.
-        saveComparison(c, all, all.get(0), limit);
-        return all.get(0);
+        if (best == null) best = zone.get(0);
+        best.discarded = discarded;
+        best.discardedTemps = discardedTemps;
+        best.neighbours = zone.size();
+        saveComparison(c, zone, best, radius);
+        return best;
     }
 
     /** Guarda la comparación para verla en Ajustes: estaciones cercanas, elegida y descartadas. */
-    private static void saveComparison(Context c, List<Station> all, Station chosen, double limit) {
+    private static void saveComparison(Context c, List<Station> all, Station chosen, int radius) {
         Locale l = Locale.getDefault();
         StringBuilder b = new StringBuilder();
-        b.append(String.format(l, "Comprobado a las %tR · margen %.1f °C", new java.util.Date(), limit));
+        b.append(String.format(l, "Comprobado a las %tR · radio %d m · %d estaciones", new java.util.Date(), radius, all.size()));
         if (!Double.isNaN(chosen.reference)) {
-            b.append(String.format(l, "\nReferencia (mediana de vecinas): %.1f °C", chosen.reference));
+            b.append(String.format(l, "\nMediana de la zona: %.1f °C · se elige la más baja en rango", chosen.reference));
         }
         int shown = 0;
         for (Station s : all) {
-            if (shown++ >= 10) break;
+            if (shown++ >= 15) break;
             String mark = s == chosen ? "  ← ELEGIDA"
                     : s.warmOutlier ? "  ↑ retirada (alta)"
-                    : (s.distanceM < chosen.distanceM ? "  ✗ descartada" : "");
+                    : s.coldOutlier ? "  ↓ retirada (baja)" : "";
             b.append(String.format(l, "\n%5.0f m   %5.1f °C%s", s.distanceM, s.temp, mark));
         }
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("last_compare", b.toString()).apply();
