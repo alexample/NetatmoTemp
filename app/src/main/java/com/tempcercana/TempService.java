@@ -1363,23 +1363,25 @@ public class TempService extends Service {
         if (xLength(t + tag) <= 280) t.append(tag);
         while (xLength(t.toString()) > 280 && t.length() > 0) t.setLength(t.length() - 1);
 
-        Intent send = new Intent(Intent.ACTION_SEND)
-                .setType("image/gif")
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_TEXT, t.toString())
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        send.setClipData(android.content.ClipData.newRawUri("GIF", uri));
-        Intent open;
-        if (getPackageManager().getLaunchIntentForPackage("com.twitter.android") != null) {
-            open = new Intent(send).setPackage("com.twitter.android");
-        } else {
-            open = Intent.createChooser(send, "Publicar");
-        }
-        PendingIntent pi = PendingIntent.getActivity(this, 12, open,
+        // El texto se deja en el portapapeles (X ignora el texto que acompaña a un GIF compartido).
+        getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
+                .putString("x_text", t.toString()).putString("x_uri", uri.toString()).apply();
+        try {
+            final String clip = t.toString();
+            main.post(() -> {
+                try {
+                    getSystemService(android.content.ClipboardManager.class)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Texto para X", clip));
+                } catch (Exception ignored) {}
+            });
+        } catch (Exception ignored) {}
+        // Al pulsar: un paso intermedio vuelve a copiar el texto y abre X con el GIF.
+        PendingIntent pi = PendingIntent.getActivity(this, 12,
+                new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, REPORT_CHANNEL)
                 .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
-                .setContentTitle("Listo para publicar en X")
+                .setContentTitle("Listo para publicar en X (texto copiado)")
                 .setContentText(t.toString())
                 .setStyle(new Notification.BigTextStyle().bigText(t.toString()))
                 .setAutoCancel(true)
