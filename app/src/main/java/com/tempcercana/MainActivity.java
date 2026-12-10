@@ -392,6 +392,7 @@ public class MainActivity extends Activity {
                 .putString("x_times", xTimes.getText().toString().trim())
                 .apply();
         shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
+        NetatmoClient.resetThrottle(); // credenciales o ajustes nuevos: consultar a Netatmo de verdad
     }
 
     private void requestAndStart() {

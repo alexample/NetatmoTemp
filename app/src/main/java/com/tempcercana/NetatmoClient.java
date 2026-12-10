@@ -379,6 +379,13 @@ public class NetatmoClient {
     private static final long BLOCK_AFTER_503_MS = 120_000L;
     private static long lastPublicCall = 0, blockedUntil = 0;
 
+    /** Al guardar credenciales o ajustes: olvidar la pausa tras un 503 y la caché, y consultar de verdad. */
+    static synchronized void resetThrottle() {
+        blockedUntil = 0;
+        lastPublicCall = 0;
+        cacheList = null;
+    }
+
     private static synchronized String fetch(Context c, String url) throws Exception {
         long now = System.currentTimeMillis();
         if (now < blockedUntil) {
