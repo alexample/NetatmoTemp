@@ -55,6 +55,8 @@ public class NetatmoClient {
         public List<Double> discardedTemps = new ArrayList<>();
         /** Mediana de las vecinas con la que se comparó esta estación. */
         public double reference = Double.NaN;
+        /** Muy por encima del resto de la zona: no se elige ni cuenta en la mediana. */
+        public boolean warmOutlier = false;
         /** Cuántas estaciones se han comparado. */
         public int neighbours = 0;
     }
@@ -69,6 +71,10 @@ public class NetatmoClient {
     static final double ANOMALY_C = 3.0;
     /** Cuántas estaciones vecinas (las más cercanas) se usan como referencia. */
     private static final int NEIGHBOURS = 6;
+    /** Estaciones usadas para calcular la mediana y la dispersión de la zona. */
+    private static final int POOL = 12;
+    /** Una estación es "caliente" si supera la mediana de la zona en más de WARM_K dispersiones (mín. WARM_MIN_C). */
+    private static final double WARM_K = 1.5, WARM_MIN_C = 2.0;
 
     /**
      * Estación más cercana con temperatura. Si su dato se aleja {@link #ANOMALY_C} °C o más de la
@@ -86,16 +92,39 @@ public class NetatmoClient {
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
         double limit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("anomaly_c", (float) ANOMALY_C);
 
+        // 1) Estaciones "calientes" de la zona: muy por encima del resto (típico de sensores al sol).
+        //    Se calcula con las 12 más cercanas: mediana y dispersión robusta (desviación mediana
+        //    absoluta x 1,4826). Se retiran las que superan la mediana en más de 1,5 veces la
+        //    dispersión, y como mínimo 2 °C. Solo hacia arriba. Dos pasadas.
+        int pool = Math.min(POOL, all.size());
+        for (int pass = 0; pass < 2; pass++) {
+            List<Double> t = new ArrayList<>();
+            for (int i = 0; i < pool; i++) if (!all.get(i).warmOutlier) t.add(all.get(i).temp);
+            if (t.size() < 4) break; // con muy pocas no hay estadística fiable
+            double med = median(t);
+            List<Double> dev = new ArrayList<>();
+            for (double v : t) dev.add(Math.abs(v - med));
+            double sigma = 1.4826 * median(dev);
+            double thr = med + Math.max(WARM_MIN_C, WARM_K * sigma);
+            for (int i = 0; i < pool; i++) if (all.get(i).temp > thr) all.get(i).warmOutlier = true;
+        }
+
+        // 2) La más cercana que no sea "caliente" y que no se aparte de sus vecinas más del margen.
         List<String> discarded = new ArrayList<>();
         List<Double> discardedTemps = new ArrayList<>();
         for (int i = 0; i < all.size(); i++) {
             Station cand = all.get(i);
+            if (cand.warmOutlier) {
+                discarded.add(String.format(Locale.getDefault(),
+                        "%.1f °C a %.0f m (muy por encima de la zona)", cand.temp, cand.distanceM));
+                discardedTemps.add(cand.temp);
+                continue;
+            }
             List<Double> ref = new ArrayList<>();
             for (Station o : all) {
-                if (o != cand) ref.add(o.temp);
+                if (o != cand && !o.warmOutlier) ref.add(o.temp); // las calientes no cuentan en la mediana
                 if (ref.size() >= NEIGHBOURS) break;
             }
-            // Con 2 vecinas ya se puede comparar; se descarta si se aparta 3 °C o más de su mediana.
             if (ref.size() >= 2) {
                 double med = median(ref);
                 cand.reference = med;
@@ -129,6 +158,7 @@ public class NetatmoClient {
         for (Station s : all) {
             if (shown++ >= 10) break;
             String mark = s == chosen ? "  ← ELEGIDA"
+                    : s.warmOutlier ? "  ↑ retirada (alta)"
                     : (s.distanceM < chosen.distanceM ? "  ✗ descartada" : "");
             b.append(String.format(l, "\n%5.0f m   %5.1f °C%s", s.distanceM, s.temp, mark));
         }
