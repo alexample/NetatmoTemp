@@ -384,6 +384,11 @@ public class NetatmoClient {
             return get(url, accessToken(c, false));
         } catch (ApiException e) {
             if (e.httpCode == 401 || e.httpCode == 403) return get(url, accessToken(c, true)); // token caducado
+            if (e.httpCode >= 500) {
+                // Fallo pasajero de Netatmo (su servidor interno no contestó): esperar 20 s y repetir una vez.
+                Thread.sleep(20_000L);
+                return get(url, accessToken(c, false));
+            }
             throw e;
         }
     }
@@ -489,7 +494,7 @@ public class NetatmoClient {
     private static String get(String url, String token) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(15000);
-        con.setReadTimeout(20000);
+        con.setReadTimeout(60000); // Netatmo a veces tarda en responder
         con.setRequestProperty("Authorization", "Bearer " + token);
         return send(con);
     }
@@ -501,7 +506,7 @@ public class NetatmoClient {
             HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
             try {
                 con.setConnectTimeout(15000);
-                con.setReadTimeout(20000);
+                con.setReadTimeout(60000); // Netatmo a veces tarda en responder
                 con.setRequestMethod("POST");
                 con.setDoOutput(true);
                 con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");

@@ -447,7 +447,7 @@ public class TempService extends Service {
     private void updateOnce() {
         PowerManager.WakeLock wl = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "netatmotemp:update");
-        wl.acquire(180_000L); // margen para las pausas entre consultas
+        wl.acquire(300_000L); // margen para las pausas entre consultas
         long next = intervalMs();
         try {
             next = doUpdate();
