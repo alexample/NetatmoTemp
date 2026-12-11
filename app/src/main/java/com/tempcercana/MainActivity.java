@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private TextView xText;
     private android.widget.RadioGroup viewMode, watchImage;
     private static final String[] VIEW_MODES = {
-            "Automático: parado, media de la zona; en marcha, la estación más fría",
+            "Automático: en marcha, la más fría; parado, de día la media de la zona y de noche la más cercana",
             "Media de la zona", "Estación más cercana", "Estación más fría"};
     private String shownRefresh = "";
 

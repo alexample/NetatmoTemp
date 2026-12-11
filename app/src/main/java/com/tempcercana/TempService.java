@@ -488,7 +488,11 @@ public class TempService extends Service {
             prevLoc = loc;
             // Tipo elegido en Ajustes; 0 = automático (parado: media; en marcha: la más fría).
             int mode = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getInt("view_mode", 0);
-            if (mode == 0) mode = stationary ? NetatmoClient.MODE_AVERAGE : NetatmoClient.MODE_COLDEST;
+            // Automático: en marcha, la más fría; parado, de día (sol sobre el horizonte) la media de
+            // la zona y de noche la estación más cercana.
+            if (mode == 0) mode = !stationary ? NetatmoClient.MODE_COLDEST
+                    : sunUp(loc.getLatitude(), loc.getLongitude(), System.currentTimeMillis())
+                    ? NetatmoClient.MODE_AVERAGE : NetatmoClient.MODE_NEAREST;
             lastFixLoc = loc;
             NetatmoClient.Station s = NetatmoClient.select(this, loc.getLatitude(), loc.getLongitude(), mode);
             if (s == null) {
@@ -1381,6 +1385,30 @@ public class TempService extends Service {
         c.drawBitmap(top, 0, 0, null);
         c.drawBitmap(bottom, 0, top.getHeight(), null);
         return r;
+    }
+
+    /** ¿Está el sol sobre el horizonte? (altura > -0,833°, como el orto y el ocaso oficiales; fórmulas de la NOAA). */
+    static boolean sunUp(double lat, double lon, long ms) {
+        double jd = ms / 86400000.0 + 2440587.5, t = (jd - 2451545.0) / 36525.0;
+        double l0 = (280.46646 + t * (36000.76983 + 0.0003032 * t)) % 360;
+        double m = Math.toRadians(357.52911 + t * (35999.05029 - 0.0001537 * t));
+        double e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t);
+        double c = Math.sin(m) * (1.914602 - t * (0.004817 + 0.000014 * t))
+                + Math.sin(2 * m) * (0.019993 - 0.000101 * t) + Math.sin(3 * m) * 0.000289;
+        double omega = Math.toRadians(125.04 - 1934.136 * t);
+        double lambda = Math.toRadians(l0 + c - 0.00569 - 0.00478 * Math.sin(omega));
+        double eps = Math.toRadians(23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60
+                + 0.00256 * Math.cos(omega));
+        double decl = Math.asin(Math.sin(eps) * Math.sin(lambda));
+        double y = Math.tan(eps / 2) * Math.tan(eps / 2), l0r = Math.toRadians(l0);
+        double eqTime = 4 * Math.toDegrees(y * Math.sin(2 * l0r) - 2 * e * Math.sin(m)
+                + 4 * e * y * Math.sin(m) * Math.cos(2 * l0r) - 0.5 * y * y * Math.sin(4 * l0r)
+                - 1.25 * e * e * Math.sin(2 * m)); // minutos
+        double utcMin = ((ms % 86400000L) + 86400000L) % 86400000L / 60000.0;
+        double ha = Math.toRadians((utcMin + eqTime + 4 * lon) / 4 - 180);
+        double la = Math.toRadians(lat);
+        double elev = Math.toDegrees(Math.asin(Math.sin(la) * Math.sin(decl) + Math.cos(la) * Math.cos(decl) * Math.cos(ha)));
+        return elev > -0.833;
     }
 
     private volatile Bitmap lastBannerStill;
