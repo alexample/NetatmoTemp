@@ -118,7 +118,9 @@ public class NetatmoClient {
         // Solo estaciones a 1 km como máximo: una única consulta que cubre ese radio
         // (1° de latitud ≈ 111 km; se deja margen para la longitud) y nunca se busca más lejos.
         int radius = Math.min(MAX_RADIUS_M, c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("radius_m", MAX_RADIUS_M));
-        List<Station> all = queryCached(c, lat, lon, radius / 111000.0 * 1.4);
+        // Misma petición que la primera versión: recuadro de 0,03° (~3 km) alrededor de ti.
+        // El límite de 1 km se aplica después, sobre las estaciones que devuelve Netatmo.
+        List<Station> all = query(c, lat, lon, 0.03);
         if (all.isEmpty()) return null;
         Collections.sort(all, (x, y) -> Float.compare(x.distanceM, y.distanceM));
         // 1) Estaciones de nuestro radio; si no hay ninguna, no se busca más lejos.
@@ -374,54 +376,19 @@ public class NetatmoClient {
     }
 
     /** GET autenticado, renovando el token si Netatmo lo rechaza. */
-    // --- Control de ritmo: Netatmo responde 503 si se le piden datos de estaciones muy seguido ---
-    private static final long MIN_GAP_MS = 15_000L;      // pausa mínima entre consultas de estaciones
-    private static final long BLOCK_AFTER_503_MS = 120_000L;
-    private static long lastPublicCall = 0, blockedUntil = 0;
+    /** Se mantiene por compatibilidad: ya no hay pausas ni caché que reiniciar. */
+    static void resetThrottle() {}
 
-    /** Al guardar credenciales o ajustes: olvidar la pausa tras un 503 y la caché, y consultar de verdad. */
-    static synchronized void resetThrottle() {
-        blockedUntil = 0;
-        lastPublicCall = 0;
-        cacheList = null;
-    }
-
-    private static synchronized String fetch(Context c, String url) throws Exception {
-        long now = System.currentTimeMillis();
-        if (now < blockedUntil) {
-            throw new ApiException(503, "Netatmo (estaciones) HTTP 503: en pausa tras un rechazo, se reintentará");
-        }
-        long wait = lastPublicCall + MIN_GAP_MS - now;
-        if (wait > 0) Thread.sleep(wait);
-        lastPublicCall = System.currentTimeMillis();
+    /** Igual que en la primera versión: petición directa y, si el token ha caducado, renovarlo y repetir. */
+    private static String fetch(Context c, String url) throws Exception {
         try {
             return get(url, accessToken(c, false));
         } catch (ApiException e) {
-            if (e.httpCode == 401 || e.httpCode == 403) return get(url, accessToken(c, true));
-            if (e.httpCode >= 500) blockedUntil = System.currentTimeMillis() + BLOCK_AFTER_503_MS;
+            if (e.httpCode == 401 || e.httpCode == 403) return get(url, accessToken(c, true)); // token caducado
             throw e;
         }
     }
 
-    // --- Caché de la última consulta de estaciones (3 min, si no te has movido más de 150 m) ---
-    private static final long CACHE_MS = 3 * 60_000L;
-    private static List<Station> cacheList = null;
-    private static double cacheLat, cacheLon;
-    private static long cacheAt = 0;
-
-    private static synchronized List<Station> queryCached(Context c, double lat, double lon, double d) throws Exception {
-        float[] dist = new float[1];
-        if (cacheList != null && System.currentTimeMillis() - cacheAt < CACHE_MS) {
-            Location.distanceBetween(lat, lon, cacheLat, cacheLon, dist);
-            if (dist[0] < 150) {
-                // Copias limpias (sin las marcas de la selección anterior), con la distancia a tu posición actual.
-                List<Station> out = new ArrayList<>();
-                for (Station s : cacheList) {
-                    Station k = s.copy();
-                    Location.distanceBetween(lat, lon, k.lat, k.lon, dist);
-                    k.distanceM = dist[0];
-                    out.add(k);
-                }
                 return out;
             }
         }
