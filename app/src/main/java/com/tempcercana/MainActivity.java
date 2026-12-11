@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private EditText clientId, clientSecret, refreshToken, interval, report;
     private EditText anomaly, tolerance;
     private TextView compare;
-    private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled;
+    private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
     private EditText xTimes, camUrls;
     private TextView xText;
     private android.widget.RadioGroup viewMode, watchImage;
@@ -198,6 +198,21 @@ public class MainActivity extends Activity {
         xEnabled.setText("Preparar publicación en X a estas horas (aviso con el GIF; tú solo confirmas en X)");
         xEnabled.setChecked(p.getBoolean("x_enabled", false));
         root.addView(xEnabled);
+        xAutoOpen = new CheckBox(this);
+        xAutoOpen.setText("Abrir X automáticamente a esa hora con el GIF (necesita el permiso \"Mostrar sobre otras aplicaciones\")");
+        xAutoOpen.setChecked(p.getBoolean("x_auto_open", false));
+        xAutoOpen.setOnCheckedChangeListener((v, on) -> {
+            if (on && !android.provider.Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Activa \"Permitir mostrar sobre otras aplicaciones\" y vuelve", Toast.LENGTH_LONG).show();
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                }
+            }
+        });
+        root.addView(xAutoOpen);
         xTimes = field(root, "Horas para X, separadas por comas (p. ej. 09:00, 14:00, 21:00)",
                 p.getString("x_times", "09:00, 14:00, 21:00"), false);
         xText = new TextView(this);
@@ -344,6 +359,7 @@ public class MainActivity extends Activity {
                 j.put("watch_image", p.getInt("watch_image", 0));
                 j.put("gif_auto", p.getBoolean("gif_auto", false));
                 j.put("x_enabled", p.getBoolean("x_enabled", false));
+                j.put("x_auto_open", p.getBoolean("x_auto_open", false));
                 j.put("x_times", p.getString("x_times", "09:00, 14:00, 21:00"));
                 j.put("cam_urls", p.getString("cam_urls", TempService.DEFAULT_CAMS));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
@@ -380,6 +396,7 @@ public class MainActivity extends Activity {
                 if (j.has("watch_image")) e.putInt("watch_image", j.optInt("watch_image", 0));
                 if (j.has("gif_auto")) e.putBoolean("gif_auto", j.optBoolean("gif_auto", false));
                 if (j.has("x_enabled")) e.putBoolean("x_enabled", j.optBoolean("x_enabled", false));
+                if (j.has("x_auto_open")) e.putBoolean("x_auto_open", j.optBoolean("x_auto_open", false));
                 if (j.has("cam_urls")) e.putString("cam_urls", j.optString("cam_urls", TempService.DEFAULT_CAMS));
                 if (j.has("x_times")) e.putString("x_times", j.optString("x_times", "09:00, 14:00, 21:00"));
                 e.commit();
@@ -430,6 +447,7 @@ public class MainActivity extends Activity {
                 .putInt("watch_image", Math.max(0, watchImage.getCheckedRadioButtonId() - 2000))
                 .putBoolean("gif_auto", gifAuto.isChecked())
                 .putBoolean("x_enabled", xEnabled.isChecked())
+                .putBoolean("x_auto_open", xAutoOpen.isChecked())
                 .putString("x_times", xTimes.getText().toString().trim())
                 .putString("cam_urls", camUrls.getText().toString().trim())
                 .apply();

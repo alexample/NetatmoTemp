@@ -1654,6 +1654,20 @@ public class TempService extends Service {
                 .addAction(new Notification.Action.Builder((Icon) null, "Copiar texto", copyOnly).build())
                 .build();
         main.post(() -> getSystemService(NotificationManager.class).notify(X_NOTIF_ID, n));
+        // Con el permiso "Mostrar sobre otras aplicaciones", abrir X directamente sin esperar al toque.
+        if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("x_auto_open", false)) {
+            if (android.provider.Settings.canDrawOverlays(this)) {
+                main.post(() -> {
+                    try {
+                        startActivity(new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception e) {
+                        xStatus("no se pudo abrir X solo: " + e.getClass().getSimpleName());
+                    }
+                });
+            } else {
+                xStatus("aviso preparado; falta el permiso \"Mostrar sobre otras aplicaciones\" para abrir X solo");
+            }
+        }
     }
 
     private static String signed(double v, int dec) {
