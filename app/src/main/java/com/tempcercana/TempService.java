@@ -1628,7 +1628,9 @@ public class TempService extends Service {
 
     private void prepareXLocked() {
         if (Double.isNaN(lastTempValue)) { pendingX = true; xStatus("esperando el primer dato"); return; }
-XX, lastXSlot(System.currentTimeMillis())).apply();
+        pendingX = false;
+        getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
+                .putLong("x_done_slot", lastXSlot(System.currentTimeMillis())).apply();
         xStatus("haciendo el GIF…");
         Uri uri = makeBanner(false);
         if (uri == null) uri = makeBanner(false); // segundo intento
