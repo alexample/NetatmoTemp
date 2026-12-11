@@ -90,31 +90,32 @@ public class GifWriter {
      * lleva su propia paleta (colores de la foto por corte de mediana + los de la pantalla) y la foto
      * va con difuminado de error; entre cambios solo se reescribe la parte del banner.
      */
-    public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int switchEvery) throws IOException {
+    public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int hold) throws IOException {
         int bw = frames.get(0).getWidth(), bh = frames.get(0).getHeight();
         int w = tops.get(0).getWidth(), th = tops.get(0).getHeight();
         int sc = Math.max(1, w / bw);          // el banner se amplía (sin suavizar) al ancho de la foto
         w = bw * sc;
-        int sbh = bh * sc, h = th + sbh;
+        int h = th + bh * sc;
+        int nt = tops.size();
+        // Transición: la cámara siguiente va apareciendo desde la derecha a la velocidad del texto
+        // del banner (2 puntos de pantalla por fotograma, cada punto = 3 x sc píxeles).
+        int speed = 2 * 3 * sc;
+        int trans = nt > 1 ? (w + speed - 1) / speed : 0;
+        final int TR = 255;                    // índice transparente: píxel sin cambios
+        int[] tmp = new int[bw * bh];
+        frames.get(0).getPixels(tmp, 0, bw, 0, 0, bw, bh);
+        int[] lcd = topColors(tmp, bw * bh, 48);
+        // Cada cámara: su paleta (pantalla + colores de la foto) y la foto ya difuminada.
+        int[][] pals = new int[nt][];
+        int[][] luts = new int[nt][];
+        byte[][] camIdx = new byte[nt][];
         int[] px = new int[w * th];
-        int[] cur = new int[bw * bh], prev = new int[bw * bh];
-        // Colores de la pantalla: los 48 más frecuentes del primer fotograma.
-        frames.get(0).getPixels(cur, 0, bw, 0, 0, bw, bh);
-        int[] lcd = topColors(cur, bw * bh, 48);
-        int[] global = new int[256];
-        System.arraycopy(lcd, 0, global, 0, lcd.length);
-        int[] gLut = newLut();
-        // Paleta propia de cada cámara.
-        int[][] pals = new int[tops.size()][];
-        int[][] luts = new int[tops.size()][];
-        for (int t = 0; t < tops.size(); t++) {
+        for (int t = 0; t < nt; t++) {
             tops.get(t).getPixels(px, 0, w, 0, 0, w, th);
-            int[] photo = medianCut(px, w * th, 256 - lcd.length);
-            int[] pal = new int[256];
-            System.arraycopy(lcd, 0, pal, 0, lcd.length);
-            System.arraycopy(photo, 0, pal, lcd.length, Math.min(photo.length, 256 - lcd.length));
-            pals[t] = pal;
+            pals[t] = palette(lcd, px, w * th);
             luts[t] = newLut();
+            camIdx[t] = new byte[w * th];
+            dither(px, w, th, pals[t], luts[t], camIdx[t]);
         }
 
         ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -124,57 +125,87 @@ public class GifWriter {
         o.write(0xF7);
         o.write(0);
         o.write(0);
-        writePal(o, global);
+        writePal(o, pals[0]);
         o.write(new byte[]{0x21, (byte) 0xFF, 0x0B});
         o.write("NETSCAPE2.0".getBytes("US-ASCII"));
         o.write(new byte[]{0x03, 0x01, 0x00, 0x00, 0x00});
-        int prevCam = -1;
+        int[] canvas = new int[w * h];          // color que se ve en cada píxel
+        int[] want = new int[w * h];
+        byte[] wantIdx = new byte[w * h];
+        int cycle = Math.max(1, hold) + trans;
         for (int f = 0; f < frames.size(); f++) {
-            int cam = (f / Math.max(1, switchEvery)) % tops.size();
-            boolean full = cam != prevCam;
-            prevCam = cam;
-            int[] t0 = prev; prev = cur; cur = t0;
-            frames.get(f).getPixels(cur, 0, bw, 0, 0, bw, bh);
-            // Filas del banner que cambian respecto al fotograma anterior (solo se reescriben esas).
-            int r0 = 0, r1 = bh - 1;
-            if (!full) {
-                r0 = -1;
-                for (int y = 0; y < bh; y++) {
-                    boolean diff = false;
-                    for (int x = 0, i = y * bw; x < bw; x++, i++) if (cur[i] != prev[i]) { diff = true; break; }
-                    if (diff) { if (r0 < 0) r0 = y; r1 = y; }
+            int cam = (f / cycle) % nt, ph = f % cycle, next = (cam + 1) % nt;
+            int off = ph < hold ? 0 : Math.min(w, (ph - hold + 1) * speed);
+            int pi = off > 0 ? next : cam;     // paleta del fotograma: la de la cámara que se está pintando
+            int[] pal = pals[pi], lut = luts[pi];
+            // Lo que debería verse.
+            for (int y = 0; y < th; y++) {
+                int row = y * w;
+                for (int x = 0; x < w; x++) {
+                    int i = row + x;
+                    int t = x >= w - off ? next : cam;
+                    int idx = camIdx[t][i] & 0xFF;
+                    want[i] = pals[t][idx];
+                    wantIdx[i] = (byte) (t == pi ? idx : map(want[i], pal, lut));
                 }
-                if (r0 < 0) { r0 = 0; r1 = 0; }
             }
-            int[] pal = full ? pals[cam] : global, lut = full ? luts[cam] : gLut;
-            int y0 = full ? 0 : th + r0 * sc;
-            int hh = full ? h : (r1 - r0 + 1) * sc;
-            byte[] out = new byte[w * hh];
+            frames.get(f).getPixels(tmp, 0, bw, 0, 0, bw, bh);
+            for (int y = 0; y < bh * sc; y++) {
+                int row = (th + y) * w, src = (y / sc) * bw;
+                for (int x = 0; x < w; x++) {
+                    int c = tmp[src + x / sc] & 0xFFFFFF;
+                    int idx = map(c, pal, lut);
+                    want[row + x] = pal[idx];
+                    wantIdx[row + x] = (byte) idx;
+                }
+            }
+            // Rectángulo de lo que cambia; dentro, lo que no cambia va transparente.
+            int x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
+            if (f > 0) {
+                x0 = w; y0 = h; x1 = -1; y1 = -1;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0, i = y * w; x < w; x++, i++)
+                        if (want[i] != canvas[i]) {
+                            if (x < x0) x0 = x;
+                            if (x > x1) x1 = x;
+                            if (y < y0) y0 = y;
+                            y1 = y;
+                        }
+                if (x1 < 0) { x0 = 0; y0 = 0; x1 = 0; y1 = 0; }
+            }
+            int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+            byte[] out = new byte[rw * rh];
             int k = 0;
-            if (full) {
-                tops.get(cam).getPixels(px, 0, w, 0, 0, w, th);
-                dither(px, w, th, pal, lut, out);
-                k = w * th;
-            }
-            for (int y = r0 * sc; y < (r1 + 1) * sc; y++) {
-                int row = (y / sc) * bw;
-                for (int x = 0; x < w; x++) out[k++] = (byte) map(cur[row + x / sc], pal, lut);
-            }
-            // Control: dejar el fotograma anterior debajo (disposal 1).
-            o.write(new byte[]{0x21, (byte) 0xF9, 0x04, 0x04});
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0, i = y * w + x0; x <= x1; x++, i++) {
+                    if (f > 0 && want[i] == canvas[i]) out[k++] = (byte) TR;
+                    else { out[k++] = wantIdx[i]; canvas[i] = want[i]; }
+                }
+            // Control: dejar lo anterior debajo (disposal 1) y el índice 255 transparente.
+            o.write(new byte[]{0x21, (byte) 0xF9, 0x04, (byte) (f > 0 ? 0x05 : 0x04)});
             le16(o, delayCs);
-            o.write(new byte[]{0x00, 0x00});
+            o.write(new byte[]{(byte) TR, 0x00});
             o.write(0x2C);
-            le16(o, 0);
+            le16(o, x0);
             le16(o, y0);
-            le16(o, w);
-            le16(o, hh);
-            if (full) { o.write(0x87); writePal(o, pal); } // paleta local de 256
-            else o.write(0x00);
+            le16(o, rw);
+            le16(o, rh);
+            o.write(0x87);
+            writePal(o, pal);
             lzw(out, o);
         }
         o.write(0x3B);
         return o.toByteArray();
+    }
+
+    private static int[] palette(int[] lcd, int[] photoPx, int len) {
+        // 255 queda libre (transparente): pantalla + hasta 255 - pantalla colores de la foto.
+        int[] photo = medianCut(photoPx, len, 255 - lcd.length);
+        int[] pal = new int[256];
+        java.util.Arrays.fill(pal, 0xFF00FF);
+        System.arraycopy(lcd, 0, pal, 0, lcd.length);
+        System.arraycopy(photo, 0, pal, lcd.length, Math.min(photo.length, 255 - lcd.length));
+        return pal;
     }
 
     private static int[] newLut() {
@@ -324,6 +355,7 @@ public class GifWriter {
         int best = 0, bd = Integer.MAX_VALUE;
         int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
         for (int i = 0; i < pal.length; i++) {
+            if (pal[i] == 0xFF00FF) continue; // libre / transparente
             int dr = r - ((pal[i] >> 16) & 0xFF), dg = g - ((pal[i] >> 8) & 0xFF), db = b - (pal[i] & 0xFF);
             int d = dr * dr + dg * dg + db * db;
             if (d < bd) { bd = d; best = i; }

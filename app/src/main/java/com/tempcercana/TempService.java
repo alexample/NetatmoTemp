@@ -1352,7 +1352,7 @@ public class TempService extends Service {
                 if (b == null) continue;
                 // Más definición: el GIF toma el ancho de la cámara (múltiplo del banner, hasta x3).
                 if (th == 0) {
-                    width = width * Math.min(3, Math.max(1, (b.getWidth() + width - 1) / width));
+                    width = width * Math.min(2, Math.max(1, (b.getWidth() + width - 1) / width));
                     th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
                 }
                 out.add(Bitmap.createScaledBitmap(b, width, th, true));
@@ -1399,7 +1399,7 @@ public class TempService extends Service {
                             still.getHeight() * cams.get(0).getWidth() / still.getWidth(), false);
                 lastBannerStill = cams.isEmpty() ? still : stack(cams.get(0), still);
             }
-            byte[] gif = cams.isEmpty() ? GifWriter.encode(frames, 7) : GifWriter.encodeWithTops(frames, 7, cams, 43);
+            byte[] gif = cams.isEmpty() ? GifWriter.encode(frames, 7) : GifWriter.encodeWithTops(frames, 7, cams, 30);
             Uri uri = GifWriter.save(this, gif, "banner.gif");
             if (share) {
                 Intent send = new Intent(Intent.ACTION_SEND)
