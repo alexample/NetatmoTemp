@@ -89,6 +89,30 @@ public class WeatherClient {
         }
     }
 
+    /** Diferencia de temperatura del modelo entre esta hora y la misma hora de ayer (°C). */
+    public static double yesterdayDelta(double lat, double lon) throws Exception {
+        String url = String.format(Locale.US,
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+                        + "&hourly=temperature_2m&past_hours=24&forecast_hours=1&timezone=auto", lat, lon);
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(15000);
+        con.setReadTimeout(20000);
+        try {
+            if (con.getResponseCode() != 200) throw new Exception("Open-Meteo HTTP " + con.getResponseCode());
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (InputStream is = con.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            }
+            JSONArray t = new JSONObject(bos.toString("UTF-8")).getJSONObject("hourly").getJSONArray("temperature_2m");
+            if (t.length() < 25) return Double.NaN;
+            return t.getDouble(t.length() - 1) - t.getDouble(t.length() - 25);
+        } finally {
+            con.disconnect();
+        }
+    }
+
     /** Descripción en español del código WMO. */
     public static String describe(int code) {
         if (code == 0) return "Despejado";

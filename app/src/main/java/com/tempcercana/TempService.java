@@ -996,6 +996,8 @@ public class TempService extends Service {
     static final String ACTION_WATCH = "com.tempcercana.WATCH";
     static final String ACTION_X_SOON = "com.tempcercana.XSOON";
     static final String X_FILE = "programado.gif";
+    static final String X_TEXT_FILE = "programado.txt";
+    private volatile byte[] lastGifBytes;
     static final String SERVICE_CHANNEL = "service";
     static final int WATCH_ID = 3;
 
@@ -1479,6 +1481,7 @@ public class TempService extends Service {
                 for (int i = 0; i < cams.size() * (hold + trans); i++) frames.add(banner);
                 gif = GifWriter.encodeWithTops(frames, 7, cams, hold, speed);
             }
+            lastGifBytes = gif;
             Uri uri = GifWriter.save(this, gif, fileName);
             if (share) {
                 Intent send = new Intent(Intent.ACTION_SEND)
@@ -1537,6 +1540,89 @@ public class TempService extends Service {
         } catch (SecurityException e) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, xAlarmIntent());
         }
+    }
+
+    /**
+     * Texto del tuit (máx. 280 caracteres de X): "Ahora tenemos X °C en <lugar>, N grados más/menos
+     * que ayer a esta hora. En las próximas horas se prevé <cielo>, con temperaturas que … #tiempo".
+     */
+    private String tweetText() {
+        Locale l = new Locale("es", "ES");
+        WeatherClient.Forecast fc = forecast;
+        String where = lastPlace == null ? "" : lastPlace.replaceFirst("^Media de \\d+( estaciones)?( · )?", "").trim();
+        // Diferencia con ayer: del histórico; si no hay dato de hace 24 h, de Open-Meteo (modelo).
+        double d = Double.NaN;
+        if (history != null) d = history.change(false)[1];
+        if (Double.isNaN(d) && lastFixLoc != null) {
+            try { d = WeatherClient.yesterdayDelta(lastFixLoc.getLatitude(), lastFixLoc.getLongitude()); }
+            catch (Exception ignored) {}
+        }
+        String now = String.format(l, "Ahora tenemos %.1f °C", lastTempValue);
+        String place = where.isEmpty() ? "" : " en " + where;
+        String vsYesterday = "";
+        if (!Double.isNaN(d)) {
+            double ad = Math.abs(d);
+            if (ad < 0.5) vsYesterday = ", prácticamente lo mismo que ayer a esta hora";
+            else vsYesterday = String.format(l, ", %.1f %s %s que ayer a esta hora", ad,
+                    Math.round(ad * 10) == 10 ? "grado" : "grados", d > 0 ? "más" : "menos");
+        }
+        String sky = "", temps = "", rain = "";
+        if (fc != null && fc.temps != null && fc.temps.length > 2) {
+            int n = Math.min(13, fc.temps.length);
+            // Cielo: el estado más repetido en las próximas 12 h.
+            java.util.Map<String, Integer> count = new java.util.HashMap<>();
+            String best = "";
+            int bc = 0;
+            for (int i = 1; i < n; i++) {
+                String dsc = skyPhrase(fc.codes == null ? -1 : fc.codes[i]);
+                if (dsc.isEmpty()) continue;
+                int c = count.merge(dsc, 1, Integer::sum);
+                if (c > bc) { bc = c; best = dsc; }
+            }
+            sky = best;
+            double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+            int imn = -1, imx = -1, ip = -1, pmax = 0;
+            for (int i = 1; i < n; i++) {
+                double v = fc.temps[i];
+                if (!Double.isNaN(v)) {
+                    if (v < mn) { mn = v; imn = i; }
+                    if (v > mx) { mx = v; imx = i; }
+                }
+                if (fc.probs != null && fc.probs[i] > pmax) { pmax = fc.probs[i]; ip = i; }
+            }
+            if (imn >= 0 && mn < lastTempValue - 1 && (imx < 0 || mx <= lastTempValue + 1 || imn < imx))
+                temps = String.format(l, "temperaturas que bajarán hasta %.0f °C hacia las %02d:00", mn, fc.hours[imn]);
+            else if (imx >= 0 && mx > lastTempValue + 1)
+                temps = String.format(l, "temperaturas que subirán hasta %.0f °C hacia las %02d:00", mx, fc.hours[imx]);
+            else if (imn >= 0)
+                temps = String.format(l, "temperaturas estables en torno a %.0f °C", (mn + mx) / 2);
+            if (pmax >= 30 && ip >= 0) rain = String.format(l, " y probabilidad de lluvia del %d %% hacia las %02d:00", pmax, fc.hours[ip]);
+        }
+        String forecastTxt = "";
+        if (!sky.isEmpty() || !temps.isEmpty()) {
+            forecastTxt = " En las próximas horas se prevé " + (sky.isEmpty() ? "" : sky)
+                    + (!sky.isEmpty() && !temps.isEmpty() ? ", con " : (sky.isEmpty() ? "" : ""))
+                    + (sky.isEmpty() && !temps.isEmpty() ? "que haya " : "") + temps;
+        }
+        String tag = " #tiempo";
+        // Por orden, lo que se quita si no cabe: hashtag, lluvia, lugar.
+        String[][] tries = {
+                {place, rain, tag}, {place, rain, ""}, {place, "", ""}, {"", rain, ""}, {"", "", ""}};
+        for (String[] tr : tries) {
+            String txt = now + tr[0] + vsYesterday + "." + forecastTxt + tr[1] + (forecastTxt.isEmpty() ? "" : ".") + tr[2];
+            if (xLength(txt) <= 280) return txt;
+        }
+        String txt = now + vsYesterday + ".";
+        return txt.length() > 280 ? txt.substring(0, 280) : txt;
+    }
+
+    private static String skyPhrase(int code) {
+        if (code == 0) return "cielo despejado";
+        if (code == 1) return "cielo poco nuboso";
+        if (code == 2) return "cielo parcialmente nublado";
+        if (code == 3) return "cielo cubierto";
+        String dsc = WeatherClient.describe(code);
+        return dsc.isEmpty() ? "" : dsc.toLowerCase(new Locale("es", "ES"));
     }
 
     /** Longitud aproximada para X: los caracteres fuera del plano básico (emoji) cuentan doble. */
@@ -1642,36 +1728,17 @@ public class TempService extends Service {
         if (uri == null) uri = makeBanner(false, X_FILE); // segundo intento
         scheduleX();
         xStatus(uri != null ? "GIF guardado en Imágenes/NetatmoTemp/" + X_FILE : "no se pudo hacer el GIF");
-        Locale l = Locale.getDefault();
-        WeatherClient.Forecast fc = forecast;
-        double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
-        StringBuilder t = new StringBuilder(String.format(l, "🌡️ %.1f °C", lastTempValue));
-        String where = lastPlace == null ? "" : lastPlace;
-        if (!where.isEmpty()) t.append(" en ").append(where);
-        if (!Double.isNaN(lcdHumidity)) t.append(String.format(l, " · 💧 %.0f %%", lcdHumidity));
-        if (!Double.isNaN(lcdPressure)) t.append(String.format(l, " · %.0f hPa", lcdPressure));
-        if (!Double.isNaN(wind)) t.append(String.format(l, " · 💨 %.0f km/h", wind));
-        if (!lcdTime.isEmpty()) t.append(" · ").append(lcdTime);
-        // Tiempo actual y previsión de las próximas horas (cada 3 h), de Open-Meteo.
-        if (fc != null) {
-            String now = WeatherClient.describe(fc.code);
-            if (!now.isEmpty()) t.append("\nAhora: ").append(WeatherClient.emoji(fc.code, fc.day)).append(" ").append(now);
-            if (fc.temps != null && fc.temps.length > 3) {
-                StringBuilder pr = new StringBuilder();
-                for (int i = 3; i < Math.min(13, fc.temps.length); i += 3) {
-                    if (Double.isNaN(fc.temps[i])) continue;
-                    if (pr.length() > 0) pr.append(" · ");
-                    pr.append(String.format(l, "%02dh %s %.0f°", fc.hours[i],
-                            fc.codes == null ? "" : WeatherClient.emoji(fc.codes[i], fc.days[i]), fc.temps[i]));
-                    if (fc.probs[i] >= 20) pr.append(String.format(l, " %d%%", fc.probs[i]));
-                }
-                if (pr.length() > 0) t.append("\nPróximas horas: ").append(pr);
-            }
+        // Texto del tuit, literal, en un fichero junto a una copia del GIF (Descargas/NetatmoTemp).
+        String text = tweetText();
+        StringBuilder t = new StringBuilder(text);
+        try {
+            byte[] gif = lastGifBytes;
+            if (gif != null) GifWriter.saveDownload(this, gif, X_FILE, "image/gif");
+            GifWriter.saveDownload(this, text.getBytes("UTF-8"), X_TEXT_FILE, "text/plain");
+            xStatus((uri != null ? "GIF guardado" : "sin GIF") + "; texto y GIF en Descargas/NetatmoTemp/");
+        } catch (Exception e) {
+            xStatus("no se pudo guardar el texto: " + e.getClass().getSimpleName() + " " + e.getMessage());
         }
-        // X admite 280 caracteres (los emoji cuentan doble): recortar si hace falta.
-        String tag = " #tiempo";
-        if (xLength(t + tag) <= 280) t.append(tag);
-        while (xLength(t.toString()) > 280 && t.length() > 0) t.setLength(t.length() - 1);
 
         // El texto se deja en el portapapeles (X ignora el texto que acompaña a un GIF compartido).
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()

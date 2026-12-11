@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
         root.addView(hist);
 
         xEnabled = new CheckBox(this);
-        xEnabled.setText("A estas horas, guardar el GIF en Imágenes/NetatmoTemp/" + TempService.X_FILE + " (siempre el mismo fichero)");
+        xEnabled.setText("A estas horas, guardar el GIF y el texto del tuit en Descargas/NetatmoTemp/ (" + TempService.X_FILE + " y " + TempService.X_TEXT_FILE + ", siempre los mismos ficheros)");
         xEnabled.setChecked(p.getBoolean("x_enabled", false));
         root.addView(xEnabled);
         xAutoOpen = new CheckBox(this);

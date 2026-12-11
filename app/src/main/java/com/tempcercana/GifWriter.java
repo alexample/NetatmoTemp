@@ -454,6 +454,32 @@ public class GifWriter {
      * Guarda el GIF en Imágenes/NetatmoTemp con ese nombre (lo sustituye si ya existe) y devuelve
      * su dirección para poder compartirlo.
      */
+    /** Guarda (o sustituye) un fichero en Descargas/NetatmoTemp. */
+    public static Uri saveDownload(Context c, byte[] data, String name, String mime) throws IOException {
+        ContentResolver cr = c.getContentResolver();
+        Uri coll = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        String rel = Environment.DIRECTORY_DOWNLOADS + "/NetatmoTemp/";
+        Uri uri = null;
+        try (Cursor cur = cr.query(coll, new String[]{MediaStore.Downloads._ID},
+                MediaStore.Downloads.DISPLAY_NAME + "=? AND " + MediaStore.Downloads.RELATIVE_PATH + "=?",
+                new String[]{name, rel}, null)) {
+            if (cur != null && cur.moveToFirst()) uri = android.content.ContentUris.withAppendedId(coll, cur.getLong(0));
+        } catch (Exception ignored) {}
+        if (uri == null) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            v.put(MediaStore.Downloads.MIME_TYPE, mime);
+            v.put(MediaStore.Downloads.RELATIVE_PATH, rel);
+            uri = cr.insert(coll, v);
+        }
+        if (uri == null) throw new IOException("No se pudo crear " + name);
+        try (OutputStream os = cr.openOutputStream(uri, "wt")) {
+            if (os == null) throw new IOException("No se pudo escribir " + name);
+            os.write(data);
+        }
+        return uri;
+    }
+
     public static Uri save(Context c, byte[] gif, String name) throws IOException {
         ContentResolver cr = c.getContentResolver();
         Uri coll = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
