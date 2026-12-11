@@ -112,6 +112,8 @@ public class NetatmoClient {
     }
 
     public static Station select(Context c, double lat, double lon, int mode) throws Exception {
+        String fixed = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("fixed_station", "").trim();
+        if (!fixed.isEmpty()) return selectFixed(c, lat, lon, fixed);
         boolean average = mode == MODE_AVERAGE;
         // "Sin dispersión" (por defecto): retirar las estaciones fuera de la tolerancia.
         boolean filter = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("filter_outliers", true);
@@ -199,6 +201,38 @@ public class NetatmoClient {
         return best;
     }
 
+    /**
+     * Seguir siempre la misma estación (por su ID de Netatmo). Se busca alrededor de su última
+     * posición conocida; si aún no se conoce, alrededor de ti. No se le aplica el límite de 1 km.
+     */
+    private static Station selectFixed(Context c, double lat, double lon, String id) throws Exception {
+        android.content.SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        boolean known = p.contains("fixed_lat") && id.equals(p.getString("fixed_for", ""));
+        double cLat = known ? p.getFloat("fixed_lat", 0f) : lat, cLon = known ? p.getFloat("fixed_lon", 0f) : lon;
+        Station found = null;
+        for (Station st : query(c, cLat, cLon, known ? 0.01 : 0.03)) if (id.equalsIgnoreCase(st.id)) { found = st; break; }
+        if (found == null && known) {
+            // Quizá la estación se ha movido: buscar también alrededor de ti.
+            for (Station st : query(c, lat, lon, 0.03)) if (id.equalsIgnoreCase(st.id)) { found = st; break; }
+        }
+        if (found == null) {
+            p.edit().putString("last_compare", "Estación fija " + id + ": no encontrada. Puede que no tenga datos "
+                    + "de las últimas 2 horas o que esté lejos de ti (se busca a unos 3 km de tu posición).").apply();
+            throw new Exception("Estación fija " + id + " no encontrada");
+        }
+        p.edit().putFloat("fixed_lat", (float) found.lat).putFloat("fixed_lon", (float) found.lon)
+                .putString("fixed_for", id).apply();
+        float[] d = new float[1];
+        Location.distanceBetween(lat, lon, found.lat, found.lon, d);
+        found.distanceM = d[0];
+        found.neighbours = 1;
+        p.edit().putString("last_compare", String.format(Locale.getDefault(),
+                "Comprobado a las %tR · estación fija\n%5.0f m   %5.1f °C  ← ELEGIDA\nID %s%s",
+                new java.util.Date(), found.distanceM, found.temp, found.id,
+                found.street == null || found.street.isEmpty() ? "" : " · " + found.street)).apply();
+        return found;
+    }
+
     /** Guarda la comparación para verla en Ajustes: estaciones cercanas, elegida y descartadas. */
     private static void saveComparison(Context c, List<Station> all, Station chosen, int radius, double band) {
         Locale l = Locale.getDefault();
@@ -218,7 +252,7 @@ public class NetatmoClient {
                     : s == chosen ? "  ← ELEGIDA"
                     : s.warmOutlier ? "  ↑ retirada (alta)"
                     : s.coldOutlier ? "  ↓ retirada (baja)" : "";
-            b.append(String.format(l, "\n%5.0f m   %5.1f °C%s", s.distanceM, s.temp, mark));
+            b.append(String.format(l, "\n%5.0f m   %5.1f °C%s\n          ID %s", s.distanceM, s.temp, mark, s.id));
         }
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("last_compare", b.toString()).apply();
     }
