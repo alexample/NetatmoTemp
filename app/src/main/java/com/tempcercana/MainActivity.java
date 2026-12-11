@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         wi.setText("Imagen que llega al reloj:");
         root.addView(wi);
         watchImage = new android.widget.RadioGroup(this);
-        String[] wopts = {"Pantalla con todos los datos (foto actual)", "Rótulo (como el GIF, en imagen fija)"};
+        String[] wopts = {"Pantalla con todos los datos (foto actual)", "Banner GIF animado"};
         for (int i = 0; i < wopts.length; i++) {
             android.widget.RadioButton rb = new android.widget.RadioButton(this);
             rb.setText(wopts[i]);

@@ -1039,15 +1039,40 @@ public class TempService extends Service {
                     + (Double.isNaN(lcdPressure) ? "" : String.format(l, "P%.0f ", lcdPressure))
                     + (Double.isNaN(wind) ? "" : String.format(l, "V%.0f", wind));
         }
-        Bitmap lcd = bannerImg ? lcdBannerStill(lcdStreet, String.format(l, "%.1f°", lastTempValue), sl2, sl3) : lcdWatch(lcdStreet, String.format(l, "%.1f°", lastTempValue), icon, l3, l4,
-                freshnessLevel(), lcdDistance);
+        // Rótulo: se envía el GIF animado del banner. El teléfono lo muestra animado (Android 12+);
+        // el reloj recibe además un fotograma fijo, porque no reproduce animaciones.
+        Uri gifUri = null;
+        Bitmap lcd;
+        if (bannerImg) {
+            gifUri = makeBanner(false);
+            lcd = lastBannerStill != null ? lastBannerStill
+                    : lcdBannerStill(lcdStreet, String.format(l, "%.1f°", lastTempValue), sl2, sl3);
+        } else {
+            lcd = lcdWatch(lcdStreet, String.format(l, "%.1f°", lastTempValue), icon, l3, l4,
+                    freshnessLevel(), lcdDistance);
+        }
+        Notification.BigPictureStyle bps = new Notification.BigPictureStyle();
+        if (gifUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try { grantUriPermission("com.android.systemui", gifUri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            catch (Exception ignored) {}
+            bps.bigPicture(Icon.createWithContentUri(gifUri));
+        } else {
+            bps.bigPicture(lcd);
+        }
+        if (gifUri != null) {
+            b.addAction(new Notification.Action.Builder((Icon) null, "GIF", PendingIntent.getActivity(this, 10,
+                    new Intent(Intent.ACTION_VIEW).setDataAndType(gifUri, "image/gif")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        }
         b.setLargeIcon(Icon.createWithBitmap(avatar(lastTempText, tempColor(lastTempValue))))
-                .setStyle(new Notification.BigPictureStyle()
-                        .bigPicture(lcd)
+                .setStyle(bps
                         .setSummaryText((place.isEmpty() ? "" : place + " · ") + time
                                 + (lcdDiscardedCount > 0 ? " · " + lcdDiscardedCount
                                 + (lcdDiscardedCount > 1 ? " estaciones descartadas" : " estación descartada") : "")));
         Notification n = b.build();
+        // Copia fija para el reloj (Galaxy Watch lee la imagen del aviso, no el GIF).
+        if (gifUri != null) n.extras.putParcelable(Notification.EXTRA_PICTURE, lcd);
         main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
     }
 
@@ -1304,6 +1329,8 @@ public class TempService extends Service {
         return lcdRender(ink);
     }
 
+    private volatile Bitmap lastBannerStill;
+
     private Uri makeBanner(boolean share) {
         try {
             if (Double.isNaN(lastTempValue)) return null;
@@ -1319,6 +1346,8 @@ public class TempService extends Service {
             String info = bannerInfo();
             List<Bitmap> frames = lcdBanner(info, String.format(l, "%.1f°", lastTempValue), icon,
                     freshnessLevel(), lcdDistance);
+            // Fotograma con el principio de la línea de datos, para donde no se anima (reloj).
+            if (!frames.isEmpty()) lastBannerStill = frames.get(Math.min(frames.size() - 1, (LW - 4) / 2));
             byte[] gif = GifWriter.encode(frames, 7);
             Uri uri = GifWriter.save(this, gif, "banner.gif");
             if (share) {
