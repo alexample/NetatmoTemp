@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private EditText anomaly, tolerance;
     private TextView compare;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled;
-    private EditText xTimes;
+    private EditText xTimes, camUrls;
     private TextView xText;
     private android.widget.RadioGroup viewMode, watchImage;
     private static final String[] VIEW_MODES = {
@@ -125,6 +125,10 @@ public class MainActivity extends Activity {
         }
         watchImage.check(2000 + p.getInt("watch_image", 0));
         root.addView(watchImage);
+        camUrls = field(root, "Cámaras encima del banner (una dirección por línea; vacío = sin cámaras)",
+                p.getString("cam_urls", TempService.DEFAULT_CAMS), false);
+        camUrls.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_VARIATION_URI);
+        camUrls.setSingleLine(false);
 
         Button hideSvc = new Button(this);
         hideSvc.setText("Ocultar la notificación de servicio");
@@ -322,6 +326,7 @@ public class MainActivity extends Activity {
                 j.put("gif_auto", p.getBoolean("gif_auto", false));
                 j.put("x_enabled", p.getBoolean("x_enabled", false));
                 j.put("x_times", p.getString("x_times", "09:00, 14:00, 21:00"));
+                j.put("cam_urls", p.getString("cam_urls", TempService.DEFAULT_CAMS));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
                 }
@@ -356,6 +361,7 @@ public class MainActivity extends Activity {
                 if (j.has("watch_image")) e.putInt("watch_image", j.optInt("watch_image", 0));
                 if (j.has("gif_auto")) e.putBoolean("gif_auto", j.optBoolean("gif_auto", false));
                 if (j.has("x_enabled")) e.putBoolean("x_enabled", j.optBoolean("x_enabled", false));
+                if (j.has("cam_urls")) e.putString("cam_urls", j.optString("cam_urls", TempService.DEFAULT_CAMS));
                 if (j.has("x_times")) e.putString("x_times", j.optString("x_times", "09:00, 14:00, 21:00"));
                 e.commit();
                 Toast.makeText(this, "Configuración importada. Pulsa «Guardar e iniciar»", Toast.LENGTH_LONG).show();
@@ -406,6 +412,7 @@ public class MainActivity extends Activity {
                 .putBoolean("gif_auto", gifAuto.isChecked())
                 .putBoolean("x_enabled", xEnabled.isChecked())
                 .putString("x_times", xTimes.getText().toString().trim())
+                .putString("cam_urls", camUrls.getText().toString().trim())
                 .apply();
         shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
         NetatmoClient.resetThrottle(); // credenciales o ajustes nuevos: consultar a Netatmo de verdad

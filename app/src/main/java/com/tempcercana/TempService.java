@@ -1329,6 +1329,45 @@ public class TempService extends Service {
         return lcdRender(ink);
     }
 
+
+    static final String DEFAULT_CAMS = "https://etraffic.dgt.es/camarasEtraffic/799.jpg\nhttps://etraffic.dgt.es/camarasEtraffic/796.jpg";
+
+    /** Descarga las cámaras configuradas y las ajusta al ancho del banner (todas al mismo alto). */
+    private List<Bitmap> fetchCams(int width) {
+        List<Bitmap> out = new ArrayList<>();
+        String list = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("cam_urls", DEFAULT_CAMS);
+        int th = 0;
+        for (String u : list.split("[\\s,;]+")) {
+            u = u.trim();
+            if (!u.startsWith("http")) continue;
+            HttpURLConnection con = null;
+            try {
+                con = (HttpURLConnection) new URL(u + (u.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
+                con.setConnectTimeout(15000);
+                con.setReadTimeout(20000);
+                con.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NetatmoTemp");
+                if (con.getResponseCode() != 200) continue;
+                Bitmap b;
+                try (java.io.InputStream in = con.getInputStream()) { b = android.graphics.BitmapFactory.decodeStream(in); }
+                if (b == null) continue;
+                if (th == 0) th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
+                out.add(Bitmap.createScaledBitmap(b, width, th, true));
+            } catch (Exception ignored) {
+            } finally {
+                if (con != null) con.disconnect();
+            }
+        }
+        return out;
+    }
+
+    private static Bitmap stack(Bitmap top, Bitmap bottom) {
+        Bitmap r = Bitmap.createBitmap(bottom.getWidth(), top.getHeight() + bottom.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(r);
+        c.drawBitmap(top, 0, 0, null);
+        c.drawBitmap(bottom, 0, top.getHeight(), null);
+        return r;
+    }
+
     private volatile Bitmap lastBannerStill;
 
     private Uri makeBanner(boolean share) {
@@ -1346,9 +1385,14 @@ public class TempService extends Service {
             String info = bannerInfo();
             List<Bitmap> frames = lcdBanner(info, String.format(l, "%.1f°", lastTempValue), icon,
                     freshnessLevel(), lcdDistance);
+            // Cámaras de la DGT encima del banner, rotando cada ~3 s.
+            List<Bitmap> cams = fetchCams(frames.get(0).getWidth());
             // Fotograma con el principio de la línea de datos, para donde no se anima (reloj).
-            if (!frames.isEmpty()) lastBannerStill = frames.get(Math.min(frames.size() - 1, (LW - 4) / 2));
-            byte[] gif = GifWriter.encode(frames, 7);
+            if (!frames.isEmpty()) {
+                Bitmap still = frames.get(Math.min(frames.size() - 1, (LW - 4) / 2));
+                lastBannerStill = cams.isEmpty() ? still : stack(cams.get(0), still);
+            }
+            byte[] gif = cams.isEmpty() ? GifWriter.encode(frames, 7) : GifWriter.encodeWithTops(frames, 7, cams, 43);
             Uri uri = GifWriter.save(this, gif, "banner.gif");
             if (share) {
                 Intent send = new Intent(Intent.ACTION_SEND)

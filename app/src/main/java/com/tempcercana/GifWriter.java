@@ -84,6 +84,80 @@ public class GifWriter {
         return o.toByteArray();
     }
 
+    /**
+     * Banner con imágenes encima (cámaras): cada fotograma = imagen de arriba + fotograma del banner.
+     * La imagen de arriba cambia cada switchEvery fotogramas. Paleta fija (colores de la pantalla y
+     * cubo 6x6x6 para las fotos) y, entre cambios de imagen, solo se reescribe la parte del banner.
+     */
+    public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int switchEvery) throws IOException {
+        int w = frames.get(0).getWidth(), bh = frames.get(0).getHeight();
+        int th = tops.get(0).getHeight(), h = th + bh;
+        int[] palette = new int[256];
+        int n = 0;
+        java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        int[] px = new int[w * Math.max(bh, th)];
+        frames.get(0).getPixels(px, 0, w, 0, 0, w, bh);
+        for (int i = 0; i < w * bh && n < 40; i++) {
+            int c = px[i] & 0xFFFFFF;
+            if (seen.add(c)) palette[n++] = c;
+        }
+        for (int r = 0; r < 6; r++) for (int g = 0; g < 6; g++) for (int b = 0; b < 6; b++)
+            palette[n++] = (r * 51) << 16 | (g * 51) << 8 | (b * 51);
+        int[] lut = new int[32768];
+        java.util.Arrays.fill(lut, -1);
+
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.write("GIF89a".getBytes("US-ASCII"));
+        le16(o, w);
+        le16(o, h);
+        o.write(0xF7);
+        o.write(0);
+        o.write(0);
+        for (int c : palette) {
+            o.write((c >> 16) & 0xFF);
+            o.write((c >> 8) & 0xFF);
+            o.write(c & 0xFF);
+        }
+        o.write(new byte[]{0x21, (byte) 0xFF, 0x0B});
+        o.write("NETSCAPE2.0".getBytes("US-ASCII"));
+        o.write(new byte[]{0x03, 0x01, 0x00, 0x00, 0x00});
+        int prevCam = -1;
+        for (int f = 0; f < frames.size(); f++) {
+            int cam = (f / Math.max(1, switchEvery)) % tops.size();
+            boolean full = cam != prevCam;
+            prevCam = cam;
+            int y0 = full ? 0 : th, hh = full ? h : bh;
+            byte[] out = new byte[w * hh];
+            int k = 0;
+            if (full) {
+                tops.get(cam).getPixels(px, 0, w, 0, 0, w, th);
+                for (int i = 0; i < w * th; i++) out[k++] = (byte) map(px[i], palette, lut);
+            }
+            frames.get(f).getPixels(px, 0, w, 0, 0, w, bh);
+            for (int i = 0; i < w * bh; i++) out[k++] = (byte) map(px[i], palette, lut);
+            // Control: dejar el fotograma anterior debajo (disposal 1).
+            o.write(new byte[]{0x21, (byte) 0xF9, 0x04, 0x04});
+            le16(o, delayCs);
+            o.write(new byte[]{0x00, 0x00});
+            o.write(0x2C);
+            le16(o, 0);
+            le16(o, y0);
+            le16(o, w);
+            le16(o, hh);
+            o.write(0x00);
+            lzw(out, o);
+        }
+        o.write(0x3B);
+        return o.toByteArray();
+    }
+
+    private static int map(int c, int[] palette, int[] lut) {
+        int key = ((c >> 19) & 0x1F) << 10 | ((c >> 11) & 0x1F) << 5 | ((c >> 3) & 0x1F);
+        int v = lut[key];
+        if (v < 0) { v = nearest(palette, c); lut[key] = v; }
+        return v;
+    }
+
     private static int nearest(int[] pal, int c) {
         int best = 0, bd = Integer.MAX_VALUE;
         int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
