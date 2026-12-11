@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
         root.addView(hist);
 
         xEnabled = new CheckBox(this);
-        xEnabled.setText("Preparar publicación en X a estas horas (aviso con el GIF; tú solo confirmas en X)");
+        xEnabled.setText("A estas horas, guardar el GIF en Imágenes/NetatmoTemp/" + TempService.X_FILE + " (siempre el mismo fichero)");
         xEnabled.setChecked(p.getBoolean("x_enabled", false));
         root.addView(xEnabled);
         xAutoOpen = new CheckBox(this);
@@ -212,8 +212,9 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        xAutoOpen.setVisibility(android.view.View.GONE); // ya no se abre X: solo se deja el fichero
         root.addView(xAutoOpen);
-        xTimes = field(root, "Horas para X, separadas por comas (p. ej. 09:00, 14:00, 21:00)",
+        xTimes = field(root, "Horas, separadas por comas (p. ej. 09:00, 14:00, 21:00)",
                 p.getString("x_times", "09:00, 14:00, 21:00"), false);
         xText = new TextView(this);
         xText.setTextIsSelectable(true);
@@ -228,11 +229,11 @@ public class MainActivity extends Activity {
         });
         root.addView(copyX);
         Button testX = new Button(this);
-        testX.setText("Probar la publicación en X dentro de 1 minuto");
+        testX.setText("Probar: guardar el GIF programado dentro de 1 minuto");
         testX.setOnClickListener(v -> {
             try {
                 startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_X_SOON));
-                Toast.makeText(this, "Prueba dentro de 1 minuto: sal al escritorio y espera", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Dentro de 1 minuto se guardará el GIF", Toast.LENGTH_LONG).show();
             } catch (Exception e) {
                 Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
@@ -493,7 +494,7 @@ public class MainActivity extends Activity {
             String st = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_status", "");
             String nx = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_next", "");
             if (!nx.isEmpty()) st = (st.isEmpty() ? "" : st + "\n") + "Próxima hora programada: " + nx;
-            xText.setText((st.isEmpty() ? "" : "Último aviso de X: " + st + "\n")
+            xText.setText((st.isEmpty() ? "" : "Último GIF programado: " + st + "\n")
                     + (t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t));
         }
         if (compare != null) {

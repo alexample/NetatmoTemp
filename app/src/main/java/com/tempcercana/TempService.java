@@ -995,6 +995,7 @@ public class TempService extends Service {
     static final String WATCH_CHANNEL = "watch";
     static final String ACTION_WATCH = "com.tempcercana.WATCH";
     static final String ACTION_X_SOON = "com.tempcercana.XSOON";
+    static final String X_FILE = "programado.gif";
     static final String SERVICE_CHANNEL = "service";
     static final int WATCH_ID = 3;
 
@@ -1423,6 +1424,10 @@ public class TempService extends Service {
     private volatile Bitmap lastBannerStill;
 
     private Uri makeBanner(boolean share) {
+        return makeBanner(share, "banner.gif");
+    }
+
+    private Uri makeBanner(boolean share, String fileName) {
         try {
             if (Double.isNaN(lastTempValue)) return null;
             Locale l = Locale.getDefault();
@@ -1474,7 +1479,7 @@ public class TempService extends Service {
                 for (int i = 0; i < cams.size() * (hold + trans); i++) frames.add(banner);
                 gif = GifWriter.encodeWithTops(frames, 7, cams, hold, speed);
             }
-            Uri uri = GifWriter.save(this, gif, "banner.gif");
+            Uri uri = GifWriter.save(this, gif, fileName);
             if (share) {
                 Intent send = new Intent(Intent.ACTION_SEND)
                         .setType("image/gif")
@@ -1632,10 +1637,11 @@ public class TempService extends Service {
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                 .putLong("x_done_slot", lastXSlot(System.currentTimeMillis())).apply();
         xStatus("haciendo el GIF…");
-        Uri uri = makeBanner(false);
-        if (uri == null) uri = makeBanner(false); // segundo intento
+        // A las horas programadas: el GIF se deja siempre en el mismo fichero (se sobrescribe).
+        Uri uri = makeBanner(false, X_FILE);
+        if (uri == null) uri = makeBanner(false, X_FILE); // segundo intento
         scheduleX();
-        xStatus(uri != null ? "aviso preparado con GIF" : "aviso preparado SIN GIF (falló el GIF)");
+        xStatus(uri != null ? "GIF guardado en Imágenes/NetatmoTemp/" + X_FILE : "no se pudo hacer el GIF");
         Locale l = Locale.getDefault();
         WeatherClient.Forecast fc = forecast;
         double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
@@ -1670,43 +1676,6 @@ public class TempService extends Service {
         // El texto se deja en el portapapeles (X ignora el texto que acompaña a un GIF compartido).
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                 .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
-        try {
-            final String clip = t.toString();
-            main.post(() -> {
-                try {
-                    getSystemService(android.content.ClipboardManager.class)
-                            .setPrimaryClip(android.content.ClipData.newPlainText("Texto para X", clip));
-                } catch (Exception ignored) {}
-            });
-        } catch (Exception ignored) {}
-        // Al pulsar: un paso intermedio vuelve a copiar el texto y abre X con el GIF.
-        PendingIntent pi = PendingIntent.getActivity(this, 12,
-                new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent copyOnly = PendingIntent.getActivity(this, 13,
-                new Intent(this, ShareXActivity.class).putExtra(ShareXActivity.EXTRA_OPEN_X, false)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(this, REPORT_CHANNEL)
-                .setSmallIcon(Icon.createWithBitmap(textIcon(lastTempText)))
-                .setContentTitle("Listo para publicar en X")
-                .setContentText(t.toString())
-                .setStyle(new Notification.BigTextStyle().bigText(t.toString()))
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .addAction(new Notification.Action.Builder((Icon) null, "Publicar en X", pi).build())
-                .addAction(new Notification.Action.Builder((Icon) null, "Copiar texto", copyOnly).build())
-                .build();
-        main.post(() -> getSystemService(NotificationManager.class).notify(X_NOTIF_ID, n));
-        // Con el permiso "Mostrar sobre otras aplicaciones", abrir X directamente sin esperar al toque.
-        if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("x_auto_open", false)) {
-            if (android.provider.Settings.canDrawOverlays(this)) {
-                xStatus("aviso preparado con GIF; abriendo X…");
-                launchFromBackground(new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } else {
-                xStatus("aviso preparado; falta el permiso \"Mostrar sobre otras aplicaciones\" para abrir X solo");
-            }
-        }
     }
 
     private static String signed(double v, int dec) {
