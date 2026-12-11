@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled;
     private EditText xTimes;
     private TextView xText;
-    private android.widget.RadioGroup viewMode;
+    private android.widget.RadioGroup viewMode, watchImage;
     private static final String[] VIEW_MODES = {
             "Automático: parado, media de la zona; en marcha, la estación más fría",
             "Media de la zona", "Estación más cercana", "Estación más fría"};
@@ -112,6 +112,19 @@ public class MainActivity extends Activity {
         watchNotif.setText("Notificación única: la temperatura en una sola notificación que también llega al reloj");
         watchNotif.setChecked(p.getBoolean("watch_notif", false));
         root.addView(watchNotif);
+        TextView wi = new TextView(this);
+        wi.setText("Imagen que llega al reloj:");
+        root.addView(wi);
+        watchImage = new android.widget.RadioGroup(this);
+        String[] wopts = {"Pantalla con todos los datos (foto actual)", "Rótulo (como el GIF, en imagen fija)"};
+        for (int i = 0; i < wopts.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setText(wopts[i]);
+            rb.setId(2000 + i);
+            watchImage.addView(rb);
+        }
+        watchImage.check(2000 + p.getInt("watch_image", 0));
+        root.addView(watchImage);
 
         Button hideSvc = new Button(this);
         hideSvc.setText("Ocultar la notificación de servicio");
@@ -305,6 +318,7 @@ public class MainActivity extends Activity {
                 j.put("filter_outliers", p.getBoolean("filter_outliers", true));
                 j.put("retro_lcd", p.getBoolean("retro_lcd", true));
                 j.put("watch_notif", p.getBoolean("watch_notif", false));
+                j.put("watch_image", p.getInt("watch_image", 0));
                 j.put("gif_auto", p.getBoolean("gif_auto", false));
                 j.put("x_enabled", p.getBoolean("x_enabled", false));
                 j.put("x_times", p.getString("x_times", "09:00, 14:00, 21:00"));
@@ -339,6 +353,7 @@ public class MainActivity extends Activity {
                 if (j.has("filter_outliers")) e.putBoolean("filter_outliers", j.optBoolean("filter_outliers", true));
                 if (j.has("retro_lcd")) e.putBoolean("retro_lcd", j.optBoolean("retro_lcd", true));
                 if (j.has("watch_notif")) e.putBoolean("watch_notif", j.optBoolean("watch_notif", false));
+                if (j.has("watch_image")) e.putInt("watch_image", j.optInt("watch_image", 0));
                 if (j.has("gif_auto")) e.putBoolean("gif_auto", j.optBoolean("gif_auto", false));
                 if (j.has("x_enabled")) e.putBoolean("x_enabled", j.optBoolean("x_enabled", false));
                 if (j.has("x_times")) e.putString("x_times", j.optString("x_times", "09:00, 14:00, 21:00"));
@@ -387,6 +402,7 @@ public class MainActivity extends Activity {
                 .putBoolean("filter_outliers", filterOutliers.isChecked())
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
+                .putInt("watch_image", Math.max(0, watchImage.getCheckedRadioButtonId() - 2000))
                 .putBoolean("gif_auto", gifAuto.isChecked())
                 .putBoolean("x_enabled", xEnabled.isChecked())
                 .putString("x_times", xTimes.getText().toString().trim())

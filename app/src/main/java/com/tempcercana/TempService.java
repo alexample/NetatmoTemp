@@ -1029,7 +1029,17 @@ public class TempService extends Service {
         String l3 = "H " + (Double.isNaN(lcdHumidity) ? "--" : String.format(l, "%.0f%%", lcdHumidity))
                 + (Double.isNaN(lcdPressure) ? "" : String.format(l, " P %.0f", lcdPressure));
         String l4 = "V " + (Double.isNaN(wind) ? "--" : String.format(l, "%.0f KM/H %s", wind, wdir).trim());
-        Bitmap lcd = lcdWatch(lcdStreet, String.format(l, "%.1f°", lastTempValue), icon, l3, l4,
+        // Imagen elegida en Ajustes: la pantalla (foto) o el rótulo en imagen fija.
+        boolean bannerImg = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getInt("watch_image", 0) == 1;
+        String sl2 = "", sl3 = "";
+        if (bannerImg) {
+            double[] dt = history != null ? history.change(false) : new double[]{Double.NaN, Double.NaN};
+            sl2 = "1H" + signed(dt[0], 1) + " 24H" + signed(dt[1], 1);
+            sl3 = (Double.isNaN(lcdHumidity) ? "" : String.format(l, "H%.0f%% ", lcdHumidity))
+                    + (Double.isNaN(lcdPressure) ? "" : String.format(l, "P%.0f ", lcdPressure))
+                    + (Double.isNaN(wind) ? "" : String.format(l, "V%.0f", wind));
+        }
+        Bitmap lcd = bannerImg ? lcdBannerStill(lcdStreet, String.format(l, "%.1f°", lastTempValue), sl2, sl3) : lcdWatch(lcdStreet, String.format(l, "%.1f°", lastTempValue), icon, l3, l4,
                 freshnessLevel(), lcdDistance);
         b.setLargeIcon(Icon.createWithBitmap(avatar(lastTempText, tempColor(lastTempValue))))
                 .setStyle(new Notification.BigPictureStyle()
@@ -1248,6 +1258,52 @@ public class TempService extends Service {
      * una línea con toda la información que entra por la derecha y sale por la izquierda.
      * Se guarda como Imágenes/NetatmoTemp/banner.gif; con {@code share}, se abre el menú de compartir.
      */
+    /** Texto del rótulo: lugar, temperatura, cambios en 1 h/24 h, lluvia, humedad, presión, viento y hora. */
+    private String bannerInfo() {
+        Locale l = Locale.getDefault();
+        WeatherClient.Forecast fc = forecast;
+        double wind = lcdWind;
+        String wdir = lcdWindDir;
+        if (Double.isNaN(wind) && fc != null) {
+            wind = fc.curWind;
+            wdir = Double.isNaN(fc.curWindDir) ? "" : compass(fc.curWindDir);
+        }
+        StringBuilder info = new StringBuilder(lcdStreet);
+        info.append(String.format(l, " - %.1f°", lastTempValue));
+        if (history != null) {
+            // Cambios en 1 h y 24 h (con signo) y lluvia acumulada en 24 h, del histórico.
+            double[] dt = history.change(false), dp = history.change(true);
+            if (!Double.isNaN(dt[0]) || !Double.isNaN(dt[1]))
+                info.append(" - TEMP 1H ").append(signed(dt[0], 1)).append(" 24H ").append(signed(dt[1], 1));
+            if (!Double.isNaN(dp[0]) || !Double.isNaN(dp[1]))
+                info.append(" - PRES 1H ").append(signed(dp[0], 1)).append(" 24H ").append(signed(dp[1], 1));
+            double r24 = history.rain24();
+            if (!Double.isNaN(r24)) info.append(String.format(l, " - LLUVIA 24H %.1f MM", r24));
+        }
+        if (!Double.isNaN(lcdHumidity)) info.append(String.format(l, " - HUMEDAD %.0f%%", lcdHumidity));
+        if (!Double.isNaN(lcdPressure)) info.append(String.format(l, " - PRESION %.0f HPA", lcdPressure));
+        if (!Double.isNaN(wind)) info.append(String.format(l, " - VIENTO %.0f KM/H %s", wind, wdir).trim());
+        if (!lcdTime.isEmpty()) info.append(" - DATO ").append(lcdTime);
+        return info.toString();
+    }
+
+    /**
+     * Rótulo en imagen fija (para el reloj, que no reproduce animaciones): temperatura grande arriba
+     * y tres líneas cortas (caben ~15 caracteres): lugar, cambio de temperatura en 1 h y 24 h, y
+     * humedad, presión y viento.
+     */
+    static Bitmap lcdBannerStill(String place, String bigText, String l2, String l3) {
+        float[] ink = new float[LW * LH];
+        lcdDraw(ink, lcdText(bigText.replace('.', ',')), LW / 2, 1, 2);
+        String[] lines = {place, l2, l3};
+        for (int i = 0; i < 3; i++) {
+            String t = lcdText(lines[i] == null ? "" : lines[i].replace('.', ',')).trim();
+            while (!t.isEmpty() && lcdWidth(t, 1) > 94) t = t.substring(0, t.length() - 1);
+            lcdDraw(ink, t.trim(), LW / 2, 17 + i * 8, 1);
+        }
+        return lcdRender(ink);
+    }
+
     private Uri makeBanner(boolean share) {
         try {
             if (Double.isNaN(lastTempValue)) return null;
@@ -1260,23 +1316,8 @@ public class TempService extends Service {
                 wind = fc.curWind;
                 wdir = Double.isNaN(fc.curWindDir) ? "" : compass(fc.curWindDir);
             }
-            StringBuilder info = new StringBuilder(lcdStreet);
-            info.append(String.format(l, " - %.1f°", lastTempValue));
-            if (history != null) {
-                // Cambios en 1 h y 24 h (con signo) y lluvia acumulada en 24 h, del histórico.
-                double[] dt = history.change(false), dp = history.change(true);
-                if (!Double.isNaN(dt[0]) || !Double.isNaN(dt[1]))
-                    info.append(" - TEMP 1H ").append(signed(dt[0], 1)).append(" 24H ").append(signed(dt[1], 1));
-                if (!Double.isNaN(dp[0]) || !Double.isNaN(dp[1]))
-                    info.append(" - PRES 1H ").append(signed(dp[0], 1)).append(" 24H ").append(signed(dp[1], 1));
-                double r24 = history.rain24();
-                if (!Double.isNaN(r24)) info.append(String.format(l, " - LLUVIA 24H %.1f MM", r24));
-            }
-            if (!Double.isNaN(lcdHumidity)) info.append(String.format(l, " - HUMEDAD %.0f%%", lcdHumidity));
-            if (!Double.isNaN(lcdPressure)) info.append(String.format(l, " - PRESION %.0f HPA", lcdPressure));
-            if (!Double.isNaN(wind)) info.append(String.format(l, " - VIENTO %.0f KM/H %s", wind, wdir).trim());
-            if (!lcdTime.isEmpty()) info.append(" - DATO ").append(lcdTime);
-            List<Bitmap> frames = lcdBanner(info.toString(), String.format(l, "%.1f°", lastTempValue), icon,
+            String info = bannerInfo();
+            List<Bitmap> frames = lcdBanner(info, String.format(l, "%.1f°", lastTempValue), icon,
                     freshnessLevel(), lcdDistance);
             byte[] gif = GifWriter.encode(frames, 7);
             Uri uri = GifWriter.save(this, gif, "banner.gif");
