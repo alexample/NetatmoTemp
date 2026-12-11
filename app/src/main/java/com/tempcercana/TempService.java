@@ -1350,7 +1350,11 @@ public class TempService extends Service {
                 Bitmap b;
                 try (java.io.InputStream in = con.getInputStream()) { b = android.graphics.BitmapFactory.decodeStream(in); }
                 if (b == null) continue;
-                if (th == 0) th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
+                // Más definición: el GIF toma el ancho de la cámara (múltiplo del banner, hasta x3).
+                if (th == 0) {
+                    width = width * Math.min(3, Math.max(1, (b.getWidth() + width - 1) / width));
+                    th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
+                }
                 out.add(Bitmap.createScaledBitmap(b, width, th, true));
             } catch (Exception ignored) {
             } finally {
@@ -1390,6 +1394,9 @@ public class TempService extends Service {
             // Fotograma con el principio de la línea de datos, para donde no se anima (reloj).
             if (!frames.isEmpty()) {
                 Bitmap still = frames.get(Math.min(frames.size() - 1, (LW - 4) / 2));
+                if (!cams.isEmpty() && cams.get(0).getWidth() != still.getWidth())
+                    still = Bitmap.createScaledBitmap(still, cams.get(0).getWidth(),
+                            still.getHeight() * cams.get(0).getWidth() / still.getWidth(), false);
                 lastBannerStill = cams.isEmpty() ? still : stack(cams.get(0), still);
             }
             byte[] gif = cams.isEmpty() ? GifWriter.encode(frames, 7) : GifWriter.encodeWithTops(frames, 7, cams, 43);

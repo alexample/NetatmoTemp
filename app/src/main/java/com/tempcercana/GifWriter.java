@@ -91,12 +91,16 @@ public class GifWriter {
      * va con difuminado de error; entre cambios solo se reescribe la parte del banner.
      */
     public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int switchEvery) throws IOException {
-        int w = frames.get(0).getWidth(), bh = frames.get(0).getHeight();
-        int th = tops.get(0).getHeight(), h = th + bh;
-        int[] px = new int[w * Math.max(bh, th)];
+        int bw = frames.get(0).getWidth(), bh = frames.get(0).getHeight();
+        int w = tops.get(0).getWidth(), th = tops.get(0).getHeight();
+        int sc = Math.max(1, w / bw);          // el banner se amplía (sin suavizar) al ancho de la foto
+        w = bw * sc;
+        int sbh = bh * sc, h = th + sbh;
+        int[] px = new int[w * th];
+        int[] cur = new int[bw * bh], prev = new int[bw * bh];
         // Colores de la pantalla: los 48 más frecuentes del primer fotograma.
-        frames.get(0).getPixels(px, 0, w, 0, 0, w, bh);
-        int[] lcd = topColors(px, w * bh, 48);
+        frames.get(0).getPixels(cur, 0, bw, 0, 0, bw, bh);
+        int[] lcd = topColors(cur, bw * bh, 48);
         int[] global = new int[256];
         System.arraycopy(lcd, 0, global, 0, lcd.length);
         int[] gLut = newLut();
@@ -129,8 +133,22 @@ public class GifWriter {
             int cam = (f / Math.max(1, switchEvery)) % tops.size();
             boolean full = cam != prevCam;
             prevCam = cam;
-            int y0 = full ? 0 : th, hh = full ? h : bh;
+            int[] t0 = prev; prev = cur; cur = t0;
+            frames.get(f).getPixels(cur, 0, bw, 0, 0, bw, bh);
+            // Filas del banner que cambian respecto al fotograma anterior (solo se reescriben esas).
+            int r0 = 0, r1 = bh - 1;
+            if (!full) {
+                r0 = -1;
+                for (int y = 0; y < bh; y++) {
+                    boolean diff = false;
+                    for (int x = 0, i = y * bw; x < bw; x++, i++) if (cur[i] != prev[i]) { diff = true; break; }
+                    if (diff) { if (r0 < 0) r0 = y; r1 = y; }
+                }
+                if (r0 < 0) { r0 = 0; r1 = 0; }
+            }
             int[] pal = full ? pals[cam] : global, lut = full ? luts[cam] : gLut;
+            int y0 = full ? 0 : th + r0 * sc;
+            int hh = full ? h : (r1 - r0 + 1) * sc;
             byte[] out = new byte[w * hh];
             int k = 0;
             if (full) {
@@ -138,8 +156,10 @@ public class GifWriter {
                 dither(px, w, th, pal, lut, out);
                 k = w * th;
             }
-            frames.get(f).getPixels(px, 0, w, 0, 0, w, bh);
-            for (int i = 0; i < w * bh; i++) out[k++] = (byte) map(px[i], pal, lut);
+            for (int y = r0 * sc; y < (r1 + 1) * sc; y++) {
+                int row = (y / sc) * bw;
+                for (int x = 0; x < w; x++) out[k++] = (byte) map(cur[row + x / sc], pal, lut);
+            }
             // Control: dejar el fotograma anterior debajo (disposal 1).
             o.write(new byte[]{0x21, (byte) 0xF9, 0x04, 0x04});
             le16(o, delayCs);
