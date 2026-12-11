@@ -375,7 +375,6 @@ public class NetatmoClient {
         return 0;
     }
 
-    /** GET autenticado, renovando el token si Netatmo lo rechaza. */
     /** Se mantiene por compatibilidad: ya no hay pausas ni caché que reiniciar. */
     static void resetThrottle() {}
 
@@ -387,19 +386,6 @@ public class NetatmoClient {
             if (e.httpCode == 401 || e.httpCode == 403) return get(url, accessToken(c, true)); // token caducado
             throw e;
         }
-    }
-
-                return out;
-            }
-        }
-        List<Station> fresh = query(c, lat, lon, d);
-        List<Station> keep = new ArrayList<>();
-        for (Station s : fresh) keep.add(s.copy());
-        cacheList = keep;
-        cacheLat = lat;
-        cacheLon = lon;
-        cacheAt = System.currentTimeMillis();
-        return fresh;
     }
 
     /** Presión, lluvia y viento de los demás módulos de la estación, si los tiene. */
