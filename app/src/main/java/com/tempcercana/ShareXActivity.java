@@ -22,9 +22,20 @@ public class ShareXActivity extends Activity {
     private boolean done = false;
 
     @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        // Por si el foco no llega (algunos Samsung con la cortina de avisos abierta): seguir igualmente.
+        new Handler(Looper.getMainLooper()).postDelayed(this::go, 900);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus || done) return;
+        if (hasFocus) go();
+    }
+
+    private void go() {
+        if (done || isFinishing()) return;
         done = true;
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
         String text = p.getString("x_text", "");
@@ -37,7 +48,11 @@ public class ShareXActivity extends Activity {
         }
         // Un instante para que el portapapeles quede guardado antes de cambiar a X.
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            openX(p.getString("x_uri", ""), text);
+            String err = openX(p.getString("x_uri", ""), text);
+            p.edit().putString("x_status", java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                    java.text.DateFormat.SHORT).format(new java.util.Date()) + " · "
+                    + (err == null ? "X abierto" : "no se pudo abrir X: " + err)).apply();
+            if (err != null) Toast.makeText(this, "No se pudo abrir X: " + err, Toast.LENGTH_LONG).show();
             finish();
         }, 400);
     }
@@ -52,7 +67,8 @@ public class ShareXActivity extends Activity {
         }
     }
 
-    private void openX(String u, String text) {
+    /** Abre X con el GIF y el texto; devuelve null si ha ido bien o el motivo del fallo. */
+    private String openX(String u, String text) {
         Intent send = new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text);
         if (u == null || u.isEmpty()) {
             send.setType("text/plain"); // sin GIF: al menos el texto
@@ -63,14 +79,19 @@ public class ShareXActivity extends Activity {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             send.setClipData(ClipData.newRawUri("GIF", uri));
         }
+        send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String err = null;
         try {
-            if (getPackageManager().getLaunchIntentForPackage("com.twitter.android") != null) {
-                startActivity(new Intent(send).setPackage("com.twitter.android"));
-            } else {
-                startActivity(Intent.createChooser(send, "Publicar"));
-            }
+            startActivity(new Intent(send).setPackage("com.twitter.android"));
+            return null;
         } catch (Exception e) {
-            startActivity(Intent.createChooser(send, "Publicar"));
+            err = e.getClass().getSimpleName();
+        }
+        try {
+            startActivity(Intent.createChooser(send, "Publicar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return null;
+        } catch (Exception e) {
+            return err + " / " + e.getClass().getSimpleName() + ": " + e.getMessage();
         }
     }
 }
