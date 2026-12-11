@@ -125,6 +125,14 @@ public class MainActivity extends Activity {
         }
         watchImage.check(2000 + p.getInt("watch_image", 0));
         root.addView(watchImage);
+        // Se aplica al momento: guarda la elección y reenvía la notificación del reloj con la imagen nueva.
+        watchImage.setOnCheckedChangeListener((g, id) -> {
+            getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
+                    .putInt("watch_image", Math.max(0, id - 2000)).apply();
+            try {
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_WATCH));
+            } catch (Exception ignored) {}
+        });
         camUrls = field(root, "Cámaras encima del banner (una dirección por línea; vacío = sin cámaras)",
                 p.getString("cam_urls", TempService.DEFAULT_CAMS), false);
         camUrls.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_VARIATION_URI);

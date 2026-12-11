@@ -276,6 +276,16 @@ public class TempService extends Service {
             }
             pendingX = true; // el servicio arranca ahora: se preparará con el primer dato
         }
+        if (ACTION_WATCH.equals(action)) {
+            // Cambio de imagen del reloj en Ajustes: volver a enviar el último dato con la imagen nueva.
+            if (running) {
+                worker.post(() -> {
+                    String[] a = lastWatchArgs;
+                    if (a != null) postWatch(a[0], a[1], a[2], a[3]);
+                });
+                return START_STICKY;
+            }
+        }
         if (running && ACTION_GIF.equals(action)) {
             worker.post(() -> makeBanner(true));
             return START_STICKY;
@@ -968,6 +978,7 @@ public class TempService extends Service {
     }
 
     static final String WATCH_CHANNEL = "watch";
+    static final String ACTION_WATCH = "com.tempcercana.WATCH";
     static final String SERVICE_CHANNEL = "service";
     static final int WATCH_ID = 3;
 
