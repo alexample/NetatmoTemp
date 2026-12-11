@@ -280,7 +280,15 @@ public class TempService extends Service {
             worker.post(() -> makeBanner(true));
             return START_STICKY;
         }
-        if (running && ACTION_REFRESH.equals(action)) startLocationUpdates();
+        if (running && ACTION_RESUME.equals(action)) {
+            startLocationUpdates(); // al abrir la app: solo recuperar la ubicación, sin consultar a Netatmo
+            return START_STICKY;
+        }
+        if (running && ACTION_REFRESH.equals(action)) {
+            startLocationUpdates();
+            // Botón Actualizar: no consultar si la última actualización es de hace menos de 1 minuto.
+            if (System.currentTimeMillis() - lastUpdateDone < 60_000L) return START_STICKY;
+        }
         if (running && (ACTION_REFRESH.equals(action) || ACTION_TICK.equals(action))) {
             worker.post(this::update);
             return START_STICKY;
@@ -421,7 +429,22 @@ public class TempService extends Service {
     }
 
     /** Actualiza y programa la siguiente ejecución, con el móvil despierto mientras dura. */
+    /** Una sola actualización a la vez en toda la app (aunque el servicio se reinicie). */
+    private static final java.util.concurrent.atomic.AtomicBoolean UPDATING = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile long lastUpdateDone = 0;
+    static final String ACTION_RESUME = "com.tempcercana.RESUME";
+
     private void update() {
+        if (!UPDATING.compareAndSet(false, true)) return; // ya hay una en curso: no lanzar otra
+        try {
+            updateOnce();
+        } finally {
+            lastUpdateDone = System.currentTimeMillis();
+            UPDATING.set(false);
+        }
+    }
+
+    private void updateOnce() {
         PowerManager.WakeLock wl = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "netatmotemp:update");
         wl.acquire(180_000L); // margen para las pausas entre consultas

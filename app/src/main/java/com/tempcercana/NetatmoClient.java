@@ -323,7 +323,7 @@ public class NetatmoClient {
     }
 
     private static Station nearestWithUncached(Context c, double lat, double lon, String kind) throws Exception {
-        double[] deltas = {0.05, 0.2}; // ~5 y ~20 km (dos consultas como mucho, por el ritmo de Netatmo)
+        double[] deltas = {0.05}; // una sola consulta (~5 km): no ampliar la zona con más peticiones
         for (double d : deltas) {
             String url = PUBLIC_URL
                     + "?lat_ne=" + fmt(lat + d) + "&lon_ne=" + fmt(lon + d)
@@ -469,26 +469,52 @@ public class NetatmoClient {
         return newAt;
     }
 
+    // --- Cola única: nunca dos peticiones a Netatmo a la vez y al menos 5 s entre una y otra ---
+    private static final Object NET_LOCK = new Object();
+    private static long lastRequestAt = 0;
+    private static final long REQUEST_GAP_MS = 5_000L;
+
+    private static String send(HttpURLConnection con) throws Exception {
+        synchronized (NET_LOCK) {
+            long wait = lastRequestAt + REQUEST_GAP_MS - System.currentTimeMillis();
+            if (wait > 0) Thread.sleep(wait);
+            try {
+                return read(con);
+            } finally {
+                lastRequestAt = System.currentTimeMillis();
+            }
+        }
+    }
+
     private static String get(String url, String token) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(15000);
         con.setReadTimeout(20000);
         con.setRequestProperty("Authorization", "Bearer " + token);
-        return read(con);
+        return send(con);
     }
 
     private static String post(String url, String form) throws Exception {
-        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
-        con.setConnectTimeout(15000);
-        con.setReadTimeout(20000);
-        con.setRequestMethod("POST");
-        con.setDoOutput(true);
-        con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
-        try (OutputStream os = con.getOutputStream()) {
-            os.write(form.getBytes(StandardCharsets.UTF_8));
+        synchronized (NET_LOCK) { // la petición del token también va por la cola
+            long wait = lastRequestAt + REQUEST_GAP_MS - System.currentTimeMillis();
+            if (wait > 0) Thread.sleep(wait);
+            HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+            try {
+                con.setConnectTimeout(15000);
+                con.setReadTimeout(20000);
+                con.setRequestMethod("POST");
+                con.setDoOutput(true);
+                con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
+                try (OutputStream os = con.getOutputStream()) {
+                    os.write(form.getBytes(StandardCharsets.UTF_8));
+                }
+                return read(con);
+            } finally {
+                lastRequestAt = System.currentTimeMillis();
+            }
         }
-        return read(con);
     }
+
 
     private static String read(HttpURLConnection con) throws Exception {
         try {

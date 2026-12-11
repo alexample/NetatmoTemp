@@ -444,7 +444,7 @@ public class MainActivity extends Activity {
         if (p.getBoolean("enabled", false)
                 && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             try {
-                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_REFRESH));
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_RESUME));
             } catch (Exception ignored) {}
         }
     }
