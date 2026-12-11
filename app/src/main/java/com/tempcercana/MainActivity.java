@@ -228,11 +228,11 @@ public class MainActivity extends Activity {
         });
         root.addView(copyX);
         Button testX = new Button(this);
-        testX.setText("Probar ahora la publicación en X");
+        testX.setText("Probar la publicación en X dentro de 1 minuto");
         testX.setOnClickListener(v -> {
             try {
-                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_X));
-                Toast.makeText(this, "Preparando el aviso de X…", Toast.LENGTH_SHORT).show();
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_X_SOON));
+                Toast.makeText(this, "Prueba dentro de 1 minuto: sal al escritorio y espera", Toast.LENGTH_LONG).show();
             } catch (Exception e) {
                 Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
@@ -491,6 +491,8 @@ public class MainActivity extends Activity {
         if (xText != null) {
             String t = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_text", "");
             String st = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_status", "");
+            String nx = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_next", "");
+            if (!nx.isEmpty()) st = (st.isEmpty() ? "" : st + "\n") + "Próxima hora programada: " + nx;
             xText.setText((st.isEmpty() ? "" : "Último aviso de X: " + st + "\n")
                     + (t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t));
         }

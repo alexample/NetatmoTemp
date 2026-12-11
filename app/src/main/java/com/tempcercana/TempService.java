@@ -269,7 +269,17 @@ public class TempService extends Service {
         if (running && ACTION_REPOST.equals(action)) {
             return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
         }
+        if (ACTION_X_SOON.equals(action)) {
+            // Prueba real: la misma alarma que a la hora programada, dentro de 1 minuto.
+            long at = System.currentTimeMillis() + 60_000L;
+            AlarmManager am = getSystemService(AlarmManager.class);
+            try { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, xAlarmIntent()); }
+            catch (SecurityException e) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, xAlarmIntent()); }
+            xStatus("prueba programada para " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(at)));
+            if (running) return START_STICKY;
+        }
         if (ACTION_X.equals(action)) {
+            xStatus("alarma de X recibida" + (running ? "" : " (servicio arrancando)"));
             if (running) {
                 worker.post(this::prepareX);
                 return START_STICKY;
@@ -984,6 +994,7 @@ public class TempService extends Service {
 
     static final String WATCH_CHANNEL = "watch";
     static final String ACTION_WATCH = "com.tempcercana.WATCH";
+    static final String ACTION_X_SOON = "com.tempcercana.XSOON";
     static final String SERVICE_CHANNEL = "service";
     static final int WATCH_ID = 3;
 
@@ -1512,6 +1523,8 @@ public class TempService extends Service {
             } catch (Exception ignored) {}
         }
         if (next == Long.MAX_VALUE) return;
+        p.edit().putString("x_next", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                .format(new Date(next))).apply();
         try {
             boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
             if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, xAlarmIntent());
@@ -1615,9 +1628,8 @@ public class TempService extends Service {
 
     private void prepareXLocked() {
         if (Double.isNaN(lastTempValue)) { pendingX = true; xStatus("esperando el primer dato"); return; }
-        pendingX = false;
-        getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
-                .putLong("x_done_slot", lastXSlot(System.currentTimeMillis())).apply();
+XX, lastXSlot(System.currentTimeMillis())).apply();
+        xStatus("haciendo el GIF…");
         Uri uri = makeBanner(false);
         if (uri == null) uri = makeBanner(false); // segundo intento
         scheduleX();
