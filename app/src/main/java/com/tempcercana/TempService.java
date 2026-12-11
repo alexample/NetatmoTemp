@@ -1548,6 +1548,36 @@ public class TempService extends Service {
         }
     }
 
+    /**
+     * Abre una pantalla desde segundo plano. Desde Android 15 el permiso "Mostrar sobre otras
+     * aplicaciones" solo vale si la app tiene una ventana superpuesta visible: se pone una diminuta
+     * e invisible al tacto, se abre la pantalla y se quita a los pocos segundos.
+     */
+    private void launchFromBackground(Intent i) {
+        main.post(() -> {
+            android.view.WindowManager wm = getSystemService(android.view.WindowManager.class);
+            android.view.View v = new android.view.View(this);
+            v.setBackgroundColor(0x01000000);
+            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(2, 2,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            boolean added = false;
+            try { wm.addView(v, lp); added = true; } catch (Exception e) {
+                xStatus("no se pudo poner la ventana superpuesta: " + e.getClass().getSimpleName());
+            }
+            final boolean fAdded = added;
+            main.postDelayed(() -> {
+                try { startActivity(i); } catch (Exception e) {
+                    xStatus("no se pudo abrir X solo: " + e.getClass().getSimpleName() + " " + e.getMessage());
+                }
+            }, 400);
+            main.postDelayed(() -> { if (fAdded) try { wm.removeView(v); } catch (Exception ignored) {} }, 6000);
+        });
+    }
+
     private void xStatus(String msg) {
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit().putString("x_status",
                 DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date()) + " · " + msg).apply();
@@ -1657,13 +1687,8 @@ public class TempService extends Service {
         // Con el permiso "Mostrar sobre otras aplicaciones", abrir X directamente sin esperar al toque.
         if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("x_auto_open", false)) {
             if (android.provider.Settings.canDrawOverlays(this)) {
-                main.post(() -> {
-                    try {
-                        startActivity(new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } catch (Exception e) {
-                        xStatus("no se pudo abrir X solo: " + e.getClass().getSimpleName());
-                    }
-                });
+                xStatus("aviso preparado con GIF; abriendo X…");
+                launchFromBackground(new Intent(this, ShareXActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } else {
                 xStatus("aviso preparado; falta el permiso \"Mostrar sobre otras aplicaciones\" para abrir X solo");
             }
