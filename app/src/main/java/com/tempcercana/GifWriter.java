@@ -86,25 +86,32 @@ public class GifWriter {
 
     /**
      * Banner con imágenes encima (cámaras): cada fotograma = imagen de arriba + fotograma del banner.
-     * La imagen de arriba cambia cada switchEvery fotogramas. Paleta fija (colores de la pantalla y
-     * cubo 6x6x6 para las fotos) y, entre cambios de imagen, solo se reescribe la parte del banner.
+     * La imagen de arriba cambia cada switchEvery fotogramas. Cuando cambia, el fotograma completo
+     * lleva su propia paleta (colores de la foto por corte de mediana + los de la pantalla) y la foto
+     * va con difuminado de error; entre cambios solo se reescribe la parte del banner.
      */
     public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int switchEvery) throws IOException {
         int w = frames.get(0).getWidth(), bh = frames.get(0).getHeight();
         int th = tops.get(0).getHeight(), h = th + bh;
-        int[] palette = new int[256];
-        int n = 0;
-        java.util.HashSet<Integer> seen = new java.util.HashSet<>();
         int[] px = new int[w * Math.max(bh, th)];
+        // Colores de la pantalla: los 48 más frecuentes del primer fotograma.
         frames.get(0).getPixels(px, 0, w, 0, 0, w, bh);
-        for (int i = 0; i < w * bh && n < 40; i++) {
-            int c = px[i] & 0xFFFFFF;
-            if (seen.add(c)) palette[n++] = c;
+        int[] lcd = topColors(px, w * bh, 48);
+        int[] global = new int[256];
+        System.arraycopy(lcd, 0, global, 0, lcd.length);
+        int[] gLut = newLut();
+        // Paleta propia de cada cámara.
+        int[][] pals = new int[tops.size()][];
+        int[][] luts = new int[tops.size()][];
+        for (int t = 0; t < tops.size(); t++) {
+            tops.get(t).getPixels(px, 0, w, 0, 0, w, th);
+            int[] photo = medianCut(px, w * th, 256 - lcd.length);
+            int[] pal = new int[256];
+            System.arraycopy(lcd, 0, pal, 0, lcd.length);
+            System.arraycopy(photo, 0, pal, lcd.length, Math.min(photo.length, 256 - lcd.length));
+            pals[t] = pal;
+            luts[t] = newLut();
         }
-        for (int r = 0; r < 6; r++) for (int g = 0; g < 6; g++) for (int b = 0; b < 6; b++)
-            palette[n++] = (r * 51) << 16 | (g * 51) << 8 | (b * 51);
-        int[] lut = new int[32768];
-        java.util.Arrays.fill(lut, -1);
 
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         o.write("GIF89a".getBytes("US-ASCII"));
@@ -113,11 +120,7 @@ public class GifWriter {
         o.write(0xF7);
         o.write(0);
         o.write(0);
-        for (int c : palette) {
-            o.write((c >> 16) & 0xFF);
-            o.write((c >> 8) & 0xFF);
-            o.write(c & 0xFF);
-        }
+        writePal(o, global);
         o.write(new byte[]{0x21, (byte) 0xFF, 0x0B});
         o.write("NETSCAPE2.0".getBytes("US-ASCII"));
         o.write(new byte[]{0x03, 0x01, 0x00, 0x00, 0x00});
@@ -127,14 +130,16 @@ public class GifWriter {
             boolean full = cam != prevCam;
             prevCam = cam;
             int y0 = full ? 0 : th, hh = full ? h : bh;
+            int[] pal = full ? pals[cam] : global, lut = full ? luts[cam] : gLut;
             byte[] out = new byte[w * hh];
             int k = 0;
             if (full) {
                 tops.get(cam).getPixels(px, 0, w, 0, 0, w, th);
-                for (int i = 0; i < w * th; i++) out[k++] = (byte) map(px[i], palette, lut);
+                dither(px, w, th, pal, lut, out);
+                k = w * th;
             }
             frames.get(f).getPixels(px, 0, w, 0, 0, w, bh);
-            for (int i = 0; i < w * bh; i++) out[k++] = (byte) map(px[i], palette, lut);
+            for (int i = 0; i < w * bh; i++) out[k++] = (byte) map(px[i], pal, lut);
             // Control: dejar el fotograma anterior debajo (disposal 1).
             o.write(new byte[]{0x21, (byte) 0xF9, 0x04, 0x04});
             le16(o, delayCs);
@@ -144,12 +149,149 @@ public class GifWriter {
             le16(o, y0);
             le16(o, w);
             le16(o, hh);
-            o.write(0x00);
+            if (full) { o.write(0x87); writePal(o, pal); } // paleta local de 256
+            else o.write(0x00);
             lzw(out, o);
         }
         o.write(0x3B);
         return o.toByteArray();
     }
+
+    private static int[] newLut() {
+        int[] l = new int[32768];
+        java.util.Arrays.fill(l, -1);
+        return l;
+    }
+
+    private static void writePal(OutputStream o, int[] pal) throws IOException {
+        for (int c : pal) {
+            o.write((c >> 16) & 0xFF);
+            o.write((c >> 8) & 0xFF);
+            o.write(c & 0xFF);
+        }
+    }
+
+    /** Los n colores más frecuentes (a 5 bits por canal). */
+    private static int[] topColors(int[] px, int len, int n) {
+        int[] hist = new int[32768];
+        int[] sample = new int[32768];
+        for (int i = 0; i < len; i++) {
+            int c = px[i], key = key(c);
+            hist[key]++;
+            sample[key] = c & 0xFFFFFF;
+        }
+        Integer[] keys = new Integer[32768];
+        for (int i = 0; i < keys.length; i++) keys[i] = i;
+        java.util.Arrays.sort(keys, (x, y) -> hist[y] - hist[x]);
+        int m = 0;
+        while (m < n && hist[keys[m]] > 0) m++;
+        int[] out = new int[m];
+        for (int i = 0; i < m; i++) out[i] = sample[keys[i]];
+        return out;
+    }
+
+    private static int key(int c) {
+        return ((c >> 19) & 0x1F) << 10 | ((c >> 11) & 0x1F) << 5 | ((c >> 3) & 0x1F);
+    }
+
+    /** Corte de mediana sobre el histograma a 5 bits por canal: n colores representativos de la foto. */
+    private static int[] medianCut(int[] px, int len, int n) {
+        int[] hist = new int[32768];
+        for (int i = 0; i < len; i++) hist[key(px[i])]++;
+        java.util.List<int[]> boxes = new java.util.ArrayList<>();
+        int cnt = 0;
+        for (int i = 0; i < hist.length; i++) if (hist[i] > 0) cnt++;
+        int[] all = new int[cnt];
+        cnt = 0;
+        for (int i = 0; i < hist.length; i++) if (hist[i] > 0) all[cnt++] = i;
+        boxes.add(all);
+        while (boxes.size() < n) {
+            // Caja a partir: la de mayor rango x población.
+            int best = -1, bestCh = 0;
+            long bestScore = 0;
+            for (int bi = 0; bi < boxes.size(); bi++) {
+                int[] bx = boxes.get(bi);
+                if (bx.length < 2) continue;
+                int[] mn = {31, 31, 31}, mx = {0, 0, 0};
+                long pop = 0;
+                for (int kk : bx) {
+                    for (int ch = 0; ch < 3; ch++) {
+                        int v = (kk >> (10 - 5 * ch)) & 0x1F;
+                        if (v < mn[ch]) mn[ch] = v;
+                        if (v > mx[ch]) mx[ch] = v;
+                    }
+                    pop += hist[kk];
+                }
+                int ch = 0;
+                for (int c2 = 1; c2 < 3; c2++) if (mx[c2] - mn[c2] > mx[ch] - mn[ch]) ch = c2;
+                long score = (long) (mx[ch] - mn[ch]) * pop;
+                if (score > bestScore) { bestScore = score; best = bi; bestCh = ch; }
+            }
+            if (best < 0) break;
+            int[] bx = boxes.remove(best);
+            final int sh = 10 - 5 * bestCh;
+            Integer[] sorted = new Integer[bx.length];
+            for (int i = 0; i < bx.length; i++) sorted[i] = bx[i];
+            java.util.Arrays.sort(sorted, (x, y) -> ((x >> sh) & 0x1F) - ((y >> sh) & 0x1F));
+            long total = 0;
+            for (int kk : bx) total += hist[kk];
+            long acc = 0;
+            int cut = 1;
+            for (int i = 0; i < sorted.length - 1; i++) {
+                acc += hist[sorted[i]];
+                if (acc * 2 >= total) { cut = i + 1; break; }
+                cut = i + 1;
+            }
+            int[] a = new int[cut], b = new int[sorted.length - cut];
+            for (int i = 0; i < sorted.length; i++) { if (i < cut) a[i] = sorted[i]; else b[i - cut] = sorted[i]; }
+            boxes.add(a);
+            boxes.add(b);
+        }
+        int[] out = new int[boxes.size()];
+        for (int bi = 0; bi < boxes.size(); bi++) {
+            long r = 0, g = 0, bl = 0, pop = 0;
+            for (int kk : boxes.get(bi)) {
+                long hcount = hist[kk];
+                r += (((kk >> 10) & 0x1F) * 255 / 31) * hcount;
+                g += (((kk >> 5) & 0x1F) * 255 / 31) * hcount;
+                bl += ((kk & 0x1F) * 255 / 31) * hcount;
+                pop += hcount;
+            }
+            if (pop == 0) pop = 1;
+            out[bi] = (int) (r / pop) << 16 | (int) (g / pop) << 8 | (int) (bl / pop);
+        }
+        return out;
+    }
+
+    /** Floyd-Steinberg para la foto. */
+    private static void dither(int[] px, int w, int h, int[] pal, int[] lut, byte[] out) {
+        int[] er = new int[(w + 2) * 2 * 3];
+        int cur = 0, nxt = 1;
+        for (int y = 0; y < h; y++) {
+            java.util.Arrays.fill(er, nxt * (w + 2) * 3, (nxt + 1) * (w + 2) * 3, 0);
+            for (int x = 0; x < w; x++) {
+                int c = px[y * w + x];
+                int base = (cur * (w + 2) + x + 1) * 3;
+                int r = clamp(((c >> 16) & 0xFF) + er[base] / 16);
+                int g = clamp(((c >> 8) & 0xFF) + er[base + 1] / 16);
+                int b = clamp((c & 0xFF) + er[base + 2] / 16);
+                int idx = map(r << 16 | g << 8 | b, pal, lut);
+                out[y * w + x] = (byte) idx;
+                int p = pal[idx];
+                int[] e = {r - ((p >> 16) & 0xFF), g - ((p >> 8) & 0xFF), b - (p & 0xFF)};
+                int nb = (nxt * (w + 2) + x + 1) * 3;
+                for (int ch = 0; ch < 3; ch++) {
+                    er[base + 3 + ch] += e[ch] * 7;
+                    er[nb - 3 + ch] += e[ch] * 3;
+                    er[nb + ch] += e[ch] * 5;
+                    er[nb + 3 + ch] += e[ch];
+                }
+            }
+            int t = cur; cur = nxt; nxt = t;
+        }
+    }
+
+    private static int clamp(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
     private static int map(int c, int[] palette, int[] lut) {
         int key = ((c >> 19) & 0x1F) << 10 | ((c >> 11) & 0x1F) << 5 | ((c >> 3) & 0x1F);
