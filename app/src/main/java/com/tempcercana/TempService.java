@@ -1366,10 +1366,7 @@ public class TempService extends Service {
                 try (java.io.InputStream in = con.getInputStream()) { b = android.graphics.BitmapFactory.decodeStream(in); }
                 if (b == null) continue;
                 // Más definición: el GIF toma el ancho de la cámara (múltiplo del banner, hasta x3).
-                if (th == 0) {
-                    width = width * Math.min(2, Math.max(1, (b.getWidth() + width - 1) / width));
-                    th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
-                }
+                if (th == 0) th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
                 out.add(Bitmap.createScaledBitmap(b, width, th, true));
             } catch (Exception ignored) {
             } finally {
@@ -1425,20 +1422,46 @@ public class TempService extends Service {
                 wind = fc.curWind;
                 wdir = Double.isNaN(fc.curWindDir) ? "" : compass(fc.curWindDir);
             }
-            String info = bannerInfo();
-            List<Bitmap> frames = lcdBanner(info, String.format(l, "%.1f°", lastTempValue), icon,
-                    freshnessLevel(), lcdDistance);
-            // Cámaras de la DGT encima del banner, rotando cada ~3 s.
-            List<Bitmap> cams = fetchCams(frames.get(0).getWidth());
-            // Fotograma con el principio de la línea de datos, para donde no se anima (reloj).
-            if (!frames.isEmpty()) {
-                Bitmap still = frames.get(Math.min(frames.size() - 1, (LW - 4) / 2));
-                if (!cams.isEmpty() && cams.get(0).getWidth() != still.getWidth())
-                    still = Bitmap.createScaledBitmap(still, cams.get(0).getWidth(),
-                            still.getHeight() * cams.get(0).getWidth() / still.getWidth(), false);
-                lastBannerStill = cams.isEmpty() ? still : stack(cams.get(0), still);
+            // Banner moderno: condiciones actuales y previsión 24 h, fijo; encima rotan las cámaras.
+            ModernBanner.Data d = new ModernBanner.Data();
+            d.place = lcdStreet;
+            d.time = lcdTime;
+            d.temp = lastTempValue;
+            d.humidity = lcdHumidity;
+            d.pressure = lcdPressure;
+            d.wind = wind;
+            d.windDir = wdir == null ? "" : wdir;
+            if (history != null) {
+                double[] dt = history.change(false);
+                d.change1h = dt[0];
+                d.change24h = dt[1];
+                d.rain24 = history.rain24();
             }
-            byte[] gif = cams.isEmpty() ? GifWriter.encode(frames, 7) : GifWriter.encodeWithTops(frames, 7, cams, 30);
+            if (fc != null) {
+                d.code = fc.code;
+                d.day = fc.day;
+                d.hours = fc.hours;
+                d.temps = fc.temps;
+                d.probs = fc.probs;
+                d.codes = fc.codes;
+                d.days = fc.days;
+            }
+            final int W = 600;
+            Bitmap banner = ModernBanner.render(d, W);
+            List<Bitmap> cams = fetchCams(W);
+            lastBannerStill = cams.isEmpty() ? banner : stack(cams.get(0), banner);
+            byte[] gif;
+            if (cams.isEmpty()) {
+                List<Bitmap> one = new ArrayList<>();
+                one.add(banner);
+                gif = GifWriter.encode(one, 100);
+            } else {
+                // Cada cámara ~3 s fija y transición de ~1,5 s; el GIF dura una vuelta completa.
+                int hold = 43, speed = 28, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0;
+                List<Bitmap> frames = new ArrayList<>();
+                for (int i = 0; i < cams.size() * (hold + trans); i++) frames.add(banner);
+                gif = GifWriter.encodeWithTops(frames, 7, cams, hold, speed);
+            }
             Uri uri = GifWriter.save(this, gif, "banner.gif");
             if (share) {
                 Intent send = new Intent(Intent.ACTION_SEND)
@@ -1531,7 +1554,7 @@ public class TempService extends Service {
             if (!now.isEmpty()) t.append("\nAhora: ").append(WeatherClient.emoji(fc.code, fc.day)).append(" ").append(now);
             if (fc.temps != null && fc.temps.length > 3) {
                 StringBuilder pr = new StringBuilder();
-                for (int i = 3; i < fc.temps.length; i += 3) {
+                for (int i = 3; i < Math.min(13, fc.temps.length); i += 3) {
                     if (Double.isNaN(fc.temps[i])) continue;
                     if (pr.length() > 0) pr.append(" · ");
                     pr.append(String.format(l, "%02dh %s %.0f°", fc.hours[i],
@@ -1874,9 +1897,9 @@ public class TempService extends Service {
         float[] ink = new float[LW * LH];
         lcdBase(ink, humidity, distance, false);
         lcdTop(ink, "PREVISION", 1);
-        int n = f.temps.length;
+        int n = Math.min(13, f.temps.length); // 12 h en la pantalla retro
         double tmin = Double.MAX_VALUE, tmax = -Double.MAX_VALUE;
-        for (double t : f.temps) if (!Double.isNaN(t)) { tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); }
+        for (int i = 0; i < n; i++) { double t = f.temps[i]; if (!Double.isNaN(t)) { tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); } }
         if (n < 2 || tmin > tmax) return lcdRender(ink);
         final int x0 = 24, x1 = 85, y0 = 10, y1 = 23;
         double span = Math.max(1, tmax - tmin);

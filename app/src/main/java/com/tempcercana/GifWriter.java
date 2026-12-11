@@ -91,6 +91,10 @@ public class GifWriter {
      * va con difuminado de error; entre cambios solo se reescribe la parte del banner.
      */
     public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int hold) throws IOException {
+        return encodeWithTops(frames, delayCs, tops, hold, 0);
+    }
+
+    public static byte[] encodeWithTops(List<Bitmap> frames, int delayCs, List<Bitmap> tops, int hold, int speedPx) throws IOException {
         int bw = frames.get(0).getWidth(), bh = frames.get(0).getHeight();
         int w = tops.get(0).getWidth(), th = tops.get(0).getHeight();
         int sc = Math.max(1, w / bw);          // el banner se amplía (sin suavizar) al ancho de la foto
@@ -99,12 +103,12 @@ public class GifWriter {
         int nt = tops.size();
         // Transición: la cámara siguiente va apareciendo desde la derecha a la velocidad del texto
         // del banner (2 puntos de pantalla por fotograma, cada punto = 3 x sc píxeles).
-        int speed = 2 * 3 * sc;
+        int speed = speedPx > 0 ? speedPx : 2 * 3 * sc;
         int trans = nt > 1 ? (w + speed - 1) / speed : 0;
         final int TR = 255;                    // índice transparente: píxel sin cambios
         int[] tmp = new int[bw * bh];
         frames.get(0).getPixels(tmp, 0, bw, 0, 0, bw, bh);
-        int[] lcd = topColors(tmp, bw * bh, 48);
+        int[] lcd = topColors(tmp, bw * bh, 96);
         // Cada cámara: su paleta (pantalla + colores de la foto) y la foto ya difuminada.
         int[][] pals = new int[nt][];
         int[][] luts = new int[nt][];
