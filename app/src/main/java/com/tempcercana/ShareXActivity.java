@@ -53,14 +53,16 @@ public class ShareXActivity extends Activity {
     }
 
     private void openX(String u, String text) {
-        if (u.isEmpty()) return;
-        Uri uri = Uri.parse(u);
-        Intent send = new Intent(Intent.ACTION_SEND)
-                .setType("image/gif")
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_TEXT, text)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        send.setClipData(ClipData.newRawUri("GIF", uri));
+        Intent send = new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text);
+        if (u == null || u.isEmpty()) {
+            send.setType("text/plain"); // sin GIF: al menos el texto
+        } else {
+            Uri uri = Uri.parse(u);
+            send.setType("image/gif")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri("GIF", uri));
+        }
         try {
             if (getPackageManager().getLaunchIntentForPackage("com.twitter.android") != null) {
                 startActivity(new Intent(send).setPackage("com.twitter.android"));

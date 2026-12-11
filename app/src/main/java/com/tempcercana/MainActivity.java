@@ -212,6 +212,17 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_SHORT).show();
         });
         root.addView(copyX);
+        Button testX = new Button(this);
+        testX.setText("Probar ahora la publicación en X");
+        testX.setOnClickListener(v -> {
+            try {
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_X));
+                Toast.makeText(this, "Preparando el aviso de X…", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+        root.addView(testX);
 
         retroLcd = new CheckBox(this);
         retroLcd.setText("Pantalla retro de móvil antiguo al desplegar la notificación");
@@ -461,7 +472,9 @@ public class MainActivity extends Activity {
         }
         if (xText != null) {
             String t = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_text", "");
-            xText.setText(t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t);
+            String st = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_status", "");
+            xText.setText((st.isEmpty() ? "" : "Último aviso de X: " + st + "\n")
+                    + (t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t));
         }
         if (compare != null) {
             SharedPreferences pp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);

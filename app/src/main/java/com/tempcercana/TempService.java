@@ -570,6 +570,7 @@ public class TempService extends Service {
             if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
             lastPlace = place;
             if (pendingX) prepareX();
+            else catchUpX();
             broadcast(s, place, dist, time);
             retryDelay = RETRY_FIRST_MS;
             maybeReport(s, addr.toString(), dist, time, loc.getLatitude(), loc.getLongitude());
@@ -1533,11 +1534,64 @@ public class TempService extends Service {
 
     /** Crea el GIF con el último dato y avisa con un botón que abre X con el GIF y el texto ya puestos. */
     private void prepareX() {
-        if (Double.isNaN(lastTempValue)) { pendingX = true; return; } // se hará con el primer dato
+        // Mantener el móvil despierto mientras se descargan las cámaras y se hace el GIF.
+        PowerManager.WakeLock wl = getSystemService(PowerManager.class)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "netatmotemp:x");
+        wl.acquire(300_000L);
+        try {
+            prepareXLocked();
+        } catch (Throwable e) {
+            xStatus("error: " + e.getClass().getSimpleName() + " " + e.getMessage());
+            scheduleX();
+        } finally {
+            if (wl.isHeld()) wl.release();
+        }
+    }
+
+    private void xStatus(String msg) {
+        getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit().putString("x_status",
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date()) + " · " + msg).apply();
+    }
+
+    /** Hora programada más reciente que ya ha pasado (o 0). */
+    private long lastXSlot(long now) {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        long best = 0;
+        for (String part : p.getString("x_times", "09:00, 14:00, 21:00").split("[,;\\s]+")) {
+            String[] hm = part.trim().split("[:.h]");
+            try {
+                int h = Integer.parseInt(hm[0].trim()), m = hm.length > 1 && !hm[1].isEmpty() ? Integer.parseInt(hm[1].trim()) : 0;
+                if (h < 0 || h > 23 || m < 0 || m > 59) continue;
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                cal.setTimeInMillis(now);
+                cal.set(java.util.Calendar.HOUR_OF_DAY, h);
+                cal.set(java.util.Calendar.MINUTE, m);
+                cal.set(java.util.Calendar.SECOND, 0);
+                cal.set(java.util.Calendar.MILLISECOND, 0);
+                if (cal.getTimeInMillis() > now) cal.add(java.util.Calendar.DAY_OF_MONTH, -1);
+                best = Math.max(best, cal.getTimeInMillis());
+            } catch (Exception ignored) {}
+        }
+        return best;
+    }
+
+    /** Si la alarma de X no ha llegado (Android la ha retrasado o perdido), hacerlo en la siguiente actualización. */
+    private void catchUpX() {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (!p.getBoolean("x_enabled", false)) return;
+        long now = System.currentTimeMillis(), slot = lastXSlot(now);
+        if (slot > 0 && now - slot < 45 * 60_000L && p.getLong("x_done_slot", 0) < slot) prepareX();
+    }
+
+    private void prepareXLocked() {
+        if (Double.isNaN(lastTempValue)) { pendingX = true; xStatus("esperando el primer dato"); return; }
         pendingX = false;
+        getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
+                .putLong("x_done_slot", lastXSlot(System.currentTimeMillis())).apply();
         Uri uri = makeBanner(false);
+        if (uri == null) uri = makeBanner(false); // segundo intento
         scheduleX();
-        if (uri == null) return;
+        xStatus(uri != null ? "aviso preparado con GIF" : "aviso preparado SIN GIF (falló el GIF)");
         Locale l = Locale.getDefault();
         WeatherClient.Forecast fc = forecast;
         double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
@@ -1571,7 +1625,7 @@ public class TempService extends Service {
 
         // El texto se deja en el portapapeles (X ignora el texto que acompaña a un GIF compartido).
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
-                .putString("x_text", t.toString()).putString("x_uri", uri.toString()).apply();
+                .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
         try {
             final String clip = t.toString();
             main.post(() -> {
