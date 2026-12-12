@@ -1754,7 +1754,26 @@ public class TempService extends Service {
     }
 
     private void prepareXLocked() {
-        if (Double.isNaN(lastTempValue)) { pendingX = true; xStatus("esperando el primer dato"); return; }
+        if (Double.isNaN(lastTempValue)) {
+            // Sin dato de Netatmo (sin conexión, token caducado…): usar la temperatura estimada de
+            // Open-Meteo para no quedarse sin GIF a la hora programada.
+            Location loc = lastFixLoc;
+            if (loc == null) {
+                try {
+                    android.location.LocationManager lm = getSystemService(android.location.LocationManager.class);
+                    for (String prov : lm.getProviders(true)) {
+                        @SuppressWarnings("MissingPermission") Location l2 = lm.getLastKnownLocation(prov);
+                        if (l2 != null && (loc == null || l2.getTime() > loc.getTime())) loc = l2;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (loc == null || !showEstimate(loc)) {
+                pendingX = true;
+                xStatus("sin dato de temperatura (Netatmo no responde y no hay ubicación); se hará con el primer dato");
+                scheduleX();
+                return;
+            }
+        }
         pendingX = false;
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                 .putLong("x_done_slot", lastXSlot(System.currentTimeMillis())).apply();
