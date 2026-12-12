@@ -42,7 +42,7 @@ final class Gen {
             // 2) Precios.
             int radius = Math.max(500, p.getInt("radius_m", 3000));
             int max = Math.max(1, Math.min(12, p.getInt("max", 8)));
-            List<Fuel.Station> all = Fuel.fetch(p.getString("province", "28"), at[0], at[1]);
+            List<Fuel.Station> all = Fuel.fetch(c, p.getString("province", "28"), at[0], at[1]);
             List<Fuel.Station> near = new ArrayList<>();
             for (Fuel.Station s : all) if (s.distM <= radius) near.add(s);
             AppLog.add(c, "Gasolineras: " + all.size() + " en la provincia, " + near.size() + " a menos de " + radius + " m");

@@ -26,8 +26,10 @@ final class Fuel {
     static final String PREFS = "gasolina";
     static final String G95 = "Precio Gasolina 95 E5";
     static final String GOA = "Precio Gasoleo A";
-    static final String URL_PROV =
-            "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/";
+    /** Mismo servicio en dos servidores del Ministerio: si uno da error se prueba el otro. */
+    static final String[] HOSTS = {
+            "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/",
+            "https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/"};
 
     static final class Station {
         String id = "", brand = "", address = "", town = "";
@@ -49,8 +51,12 @@ final class Fuel {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(30000);
         con.setReadTimeout(90000);
-        con.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) GasolinaCerca/1.0");
-        if (json) con.setRequestProperty("Accept", "application/json");
+        boolean min = url.contains("gob.es");
+        con.setRequestProperty("User-Agent", min
+                ? "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+                : "GasolinaCerca/1.0 (Android)");
+        if (json) con.setRequestProperty("Accept", "application/json, text/plain, */*");
+        con.setRequestProperty("Accept-Language", "es-ES,es;q=0.9");
         try {
             int code = con.getResponseCode();
             if (code != 200) throw new Exception("HTTP " + code + " en " + new URL(url).getHost());
@@ -91,8 +97,27 @@ final class Fuel {
     }
 
     /** Gasolineras de la provincia, con su distancia a (lat, lon). */
-    static List<Station> fetch(String province, double lat, double lon) throws Exception {
-        JSONObject root = new JSONObject(get(URL_PROV + province.trim(), true));
+    static List<Station> fetch(Context c, String province, double lat, double lon) throws Exception {
+        // Dos servidores y dos intentos cada uno (el servicio da 503 a ratos).
+        String resp = null;
+        Exception last = null;
+        for (int attempt = 0; attempt < 2 && resp == null; attempt++) {
+            for (String host : HOSTS) {
+                String url = host + "EstacionesTerrestres/FiltroProvincia/" + province.trim();
+                try {
+                    resp = get(url, true);
+                    if (!resp.trim().startsWith("{")) { last = new Exception("respuesta no JSON de " + new URL(url).getHost()); resp = null; continue; }
+                    AppLog.add(c, "Precios descargados de " + new URL(url).getHost());
+                    break;
+                } catch (Exception e) {
+                    last = e;
+                    AppLog.add(c, "Fallo: " + e.getMessage());
+                }
+            }
+            if (resp == null && attempt == 0) Thread.sleep(15_000);
+        }
+        if (resp == null) throw last != null ? last : new Exception("Sin respuesta del Ministerio");
+        JSONObject root = new JSONObject(resp);
         JSONArray arr = root.optJSONArray("ListaEESSPrecio");
         if (arr == null) throw new Exception("Respuesta sin ListaEESSPrecio");
         List<Station> out = new ArrayList<>();
