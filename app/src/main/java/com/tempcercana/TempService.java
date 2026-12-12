@@ -1772,6 +1772,18 @@ public class TempService extends Service {
             if (gif != null) GifWriter.saveDownload(this, gif, X_FILE, "image/gif");
             GifWriter.saveDownload(this, text.getBytes("UTF-8"), X_TEXT_FILE, "text/plain");
             xStatus((uri != null ? "GIF guardado" : "sin GIF") + "; texto y GIF en Descargas/NetatmoTemp/");
+            // El informe también al portapapeles (escribir en él está permitido desde segundo plano).
+            final boolean gifOk = uri != null;
+            main.post(() -> {
+                try {
+                    getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
+                            android.content.ClipData.newPlainText("Informe meteorológico", text));
+                    xStatus((gifOk ? "GIF guardado" : "sin GIF")
+                            + "; texto y GIF en Descargas/NetatmoTemp/; informe copiado al portapapeles");
+                } catch (Exception e) {
+                    xStatus("GIF y texto guardados; no se pudo copiar al portapapeles: " + e.getClass().getSimpleName());
+                }
+            });
         } catch (Exception e) {
             xStatus("no se pudo guardar el texto: " + e.getClass().getSimpleName() + " " + e.getMessage());
         }
