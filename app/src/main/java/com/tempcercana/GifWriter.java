@@ -487,8 +487,45 @@ public class GifWriter {
      * Guarda el GIF en Imágenes/NetatmoTemp con ese nombre (lo sustituye si ya existe) y devuelve
      * su dirección para poder compartirlo.
      */
+    /**
+     * Android 9 o anterior: no existe RELATIVE_PATH en MediaStore. Se escribe el fichero en la
+     * carpeta pública (con el permiso de almacenamiento) y se registra en MediaStore para tener un
+     * content:// que se pueda compartir.
+     */
+    private static Uri legacySave(Context c, byte[] data, String dirType, String name, String mime, boolean image) throws IOException {
+        java.io.File dir = new java.io.File(Environment.getExternalStoragePublicDirectory(dirType), "NetatmoTemp");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Sin permiso para escribir en " + dir);
+        java.io.File f = new java.io.File(dir, name);
+        try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(data); }
+        ContentResolver cr = c.getContentResolver();
+        @SuppressWarnings("deprecation")
+        String DATA = MediaStore.MediaColumns.DATA;
+        Uri coll = image ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Files.getContentUri("external");
+        Uri uri = null;
+        try (Cursor cur = cr.query(coll, new String[]{MediaStore.MediaColumns._ID}, DATA + "=?",
+                new String[]{f.getAbsolutePath()}, null)) {
+            if (cur != null && cur.moveToFirst()) uri = android.content.ContentUris.withAppendedId(coll, cur.getLong(0));
+        } catch (Exception ignored) {}
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.SIZE, data.length);
+        v.put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000);
+        if (uri != null) {
+            try { cr.update(uri, v, null, null); } catch (Exception ignored) {}
+        } else {
+            v.put(DATA, f.getAbsolutePath());
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.TITLE, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            uri = cr.insert(coll, v);
+        }
+        if (uri == null) throw new IOException("No se pudo registrar " + name);
+        return uri;
+    }
+
     /** Guarda (o sustituye) un fichero en Descargas/NetatmoTemp. */
     public static Uri saveDownload(Context c, byte[] data, String name, String mime) throws IOException {
+        if (android.os.Build.VERSION.SDK_INT < 29)
+            return legacySave(c, data, Environment.DIRECTORY_DOWNLOADS, name, mime, false);
         ContentResolver cr = c.getContentResolver();
         Uri coll = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
         String rel = Environment.DIRECTORY_DOWNLOADS + "/NetatmoTemp/";
@@ -514,6 +551,8 @@ public class GifWriter {
     }
 
     public static Uri save(Context c, byte[] gif, String name) throws IOException {
+        if (android.os.Build.VERSION.SDK_INT < 29)
+            return legacySave(c, gif, Environment.DIRECTORY_PICTURES, name, "image/gif", true);
         ContentResolver cr = c.getContentResolver();
         Uri coll = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
         String rel = Environment.DIRECTORY_PICTURES + "/NetatmoTemp/";

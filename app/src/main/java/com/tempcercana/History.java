@@ -191,29 +191,11 @@ public class History {
     public Uri copyToDownloads(String name) throws IOException {
         File f = file(name);
         if (!f.exists()) return null;
-        ContentResolver cr = c.getContentResolver();
-        Uri coll = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        String rel = Environment.DIRECTORY_DOWNLOADS + "/NetatmoTemp/";
-        Uri uri = null;
-        try (Cursor cur = cr.query(coll, new String[]{MediaStore.Downloads._ID},
-                MediaStore.Downloads.DISPLAY_NAME + "=? AND " + MediaStore.Downloads.RELATIVE_PATH + "=?",
-                new String[]{name, rel}, null)) {
-            if (cur != null && cur.moveToFirst()) uri = ContentUris.withAppendedId(coll, cur.getLong(0));
-        } catch (Exception ignored) {}
-        if (uri == null) {
-            ContentValues v = new ContentValues();
-            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
-            v.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
-            v.put(MediaStore.Downloads.RELATIVE_PATH, rel);
-            uri = cr.insert(coll, v);
+        byte[] data = new byte[(int) f.length()];
+        try (FileInputStream in = new FileInputStream(f)) {
+            int off = 0, n;
+            while (off < data.length && (n = in.read(data, off, data.length - off)) > 0) off += n;
         }
-        if (uri == null) throw new IOException("No se pudo crear " + name);
-        try (OutputStream os = cr.openOutputStream(uri, "wt"); FileInputStream in = new FileInputStream(f)) {
-            if (os == null) throw new IOException("No se pudo escribir " + name);
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-        }
-        return uri;
+        return GifWriter.saveDownload(c, data, name, "text/csv");
     }
 }
