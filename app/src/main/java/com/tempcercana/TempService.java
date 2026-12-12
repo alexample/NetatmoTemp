@@ -1798,20 +1798,22 @@ public class TempService extends Service {
         xStatus(uri != null ? "GIF guardado en Imágenes/NetatmoTemp/" + X_FILE : "no se pudo hacer el GIF");
         // Texto del tuit, literal, en un fichero junto a una copia del GIF (Descargas/NetatmoTemp).
         String text = tweetText();
+        String report = hourlyReport(text);
         StringBuilder t = new StringBuilder(text);
         try {
             byte[] gif = lastGifBytes;
             if (gif != null) GifWriter.saveDownload(this, gif, X_FILE, "image/gif");
             GifWriter.saveDownload(this, text.getBytes("UTF-8"), X_TEXT_FILE, "text/plain");
+            GifWriter.saveDownload(this, report.getBytes("UTF-8"), "informe.txt", "text/plain");
             xStatus((uri != null ? "GIF guardado" : "sin GIF") + "; texto y GIF en Descargas/NetatmoTemp/");
             // El informe también al portapapeles (escribir en él está permitido desde segundo plano).
             final boolean gifOk = uri != null;
             main.post(() -> {
                 try {
                     getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
-                            android.content.ClipData.newPlainText("Informe meteorológico", text));
+                            android.content.ClipData.newPlainText("Informe meteorológico", report));
                     xStatus((gifOk ? "GIF guardado" : "sin GIF")
-                            + "; texto y GIF en Descargas/NetatmoTemp/; informe copiado al portapapeles");
+                            + "; texto, informe y GIF en Descargas/NetatmoTemp/; informe horario copiado al portapapeles");
                 } catch (Exception e) {
                     xStatus("GIF y texto guardados; no se pudo copiar al portapapeles: " + e.getClass().getSimpleName());
                 }
@@ -1823,6 +1825,50 @@ public class TempService extends Service {
         // El texto se deja en el portapapeles (X ignora el texto que acompaña a un GIF compartido).
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                 .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
+    }
+
+    /** Informe completo para el portapapeles: resumen, datos actuales y previsión hora a hora (12 h). */
+    private String hourlyReport(String summary) {
+        Locale l = new Locale("es", "ES");
+        WeatherClient.Forecast fc = forecast;
+        StringBuilder b = new StringBuilder();
+        b.append("🌡️ Informe meteorológico · ")
+                .append(new java.text.SimpleDateFormat("dd/MM HH:mm", l).format(new Date())).append('\n');
+        b.append(summary).append("\n\n");
+        StringBuilder now = new StringBuilder();
+        if (fc != null && !WeatherClient.describe(fc.code).isEmpty())
+            now.append(WeatherClient.emoji(fc.code, fc.day)).append(' ').append(WeatherClient.describe(fc.code));
+        if (!Double.isNaN(lcdHumidity)) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "💧 %.0f %%", lcdHumidity));
+        double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
+        if (!Double.isNaN(wind)) now.append(now.length() > 0 ? " · " : "")
+                .append(String.format(l, "💨 %.0f km/h %s", wind, lcdWindDir == null ? "" : lcdWindDir).trim());
+        if (!Double.isNaN(lcdPressure)) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "%.0f hPa", lcdPressure));
+        if (history != null) {
+            double r = history.rain24();
+            if (!Double.isNaN(r)) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "☔ %.1f mm en 24 h", r));
+            double[] dt = history.change(false);
+            if (!Double.isNaN(dt[0])) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "%+.1f° en 1 h", dt[0]));
+        }
+        if (now.length() > 0) b.append("Ahora: ").append(now).append("\n\n");
+        if (fc != null && fc.temps != null && fc.temps.length > 1) {
+            b.append("Próximas horas:\n");
+            int n = Math.min(13, fc.temps.length);
+            double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+            for (int i = 1; i < n; i++) {
+                if (Double.isNaN(fc.temps[i])) continue;
+                mn = Math.min(mn, fc.temps[i]);
+                mx = Math.max(mx, fc.temps[i]);
+                int code = fc.codes == null ? -1 : fc.codes[i];
+                boolean day = fc.days == null || fc.days[i];
+                int prob = fc.probs == null ? 0 : fc.probs[i];
+                b.append(String.format(l, "%02d:00  %s %4.0f°", fc.hours[i], WeatherClient.emoji(code, day), fc.temps[i]));
+                if (prob >= 10) b.append(String.format(l, "  ☔ %d %%", prob));
+                b.append('\n');
+            }
+            if (mx >= mn) b.append(String.format(l, "Máx %.0f° · Mín %.0f°", mx, mn)).append('\n');
+        }
+        b.append("#tiempo");
+        return b.toString();
     }
 
     private static String signed(double v, int dec) {
