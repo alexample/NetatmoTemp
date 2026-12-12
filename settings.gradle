@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "NetatmoTemp"
-include ':app', ':gasolina'
+include ':app', ':gasolina', ':trafico'

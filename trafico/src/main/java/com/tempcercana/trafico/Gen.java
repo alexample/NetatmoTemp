@@ -1,0 +1,188 @@
+package com.tempcercana.trafico;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.net.Uri;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Genera el GIF de tráfico: cámaras en timelapse y mapa arriba; tiempos de viaje e incidencias abajo. */
+final class Gen {
+    private Gen() {}
+
+    static final String DEFAULT_REF = "Calle José Saramago, Alcorcón";
+    static final String DEFAULT_TAG = "#Ensanchesur";
+    static final String DEFAULT_TIMES = "07:30, 08:30, 14:30, 18:30";
+    static final String DEFAULT_CAMS = "https://etraffic.dgt.es/camarasEtraffic/799.jpg\nhttps://etraffic.dgt.es/camarasEtraffic/796.jpg";
+    static final String DEFAULT_DESTS =
+            "Hospital Fundación Alcorcón | Hospital Universitario Fundación Alcorcón, Alcorcón\n"
+            + "Alcorcón Central (Cercanías y Metro) | Estación de Alcorcón Central, Alcorcón\n"
+            + "Ayuntamiento | Plaza de España 1, Alcorcón\n"
+            + "Universidad Rey Juan Carlos | Universidad Rey Juan Carlos, Avenida de Atenas, Alcorcón\n"
+            + "C.C. Tres Aguas | Centro Comercial Tres Aguas, Alcorcón\n"
+            + "X-Madrid | X-Madrid, Alcorcón";
+    static final String GIF = "trafico.gif", TXT = "trafico.txt";
+    private static final Object LOCK = new Object();
+    private static final int W = 600, TOP_H = 338;
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(Traffic.PREFS, Context.MODE_PRIVATE);
+    }
+
+    static String run(Context c) throws Exception {
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(c);
+            AppLog.add(c, "Generando…");
+            String key = p.getString("tomtom_key", "").trim();
+            double[] at = Traffic.locate(c, p.getString("ref", DEFAULT_REF));
+            AppLog.add(c, String.format(Locale.US, "Referencia: %.5f, %.5f", at[0], at[1]));
+
+            // 1) Cámaras en timelapse: varias capturas separadas un intervalo.
+            List<String> camUrls = new ArrayList<>();
+            for (String s : p.getString("cams", DEFAULT_CAMS).split("[\\s,;]+")) if (s.startsWith("http")) camUrls.add(s.trim());
+            int shots = Math.max(1, Math.min(10, p.getInt("shots", 6)));
+            int every = Math.max(10, Math.min(120, p.getInt("every_s", 60)));
+            List<List<Bitmap>> cams = new ArrayList<>();
+            for (int i = 0; i < camUrls.size(); i++) cams.add(new ArrayList<>());
+            for (int s = 0; s < shots; s++) {
+                String time = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new java.util.Date());
+                for (int i = 0; i < camUrls.size(); i++) {
+                    try {
+                        cams.get(i).add(TrafficGif.label(Traffic.camera(camUrls.get(i), W, TOP_H), "📷 Cámara DGT " + (i + 1) + " · " + time));
+                    } catch (Exception e) {
+                        AppLog.add(c, "Cámara " + (i + 1) + ": " + e.getMessage());
+                    }
+                }
+                AppLog.add(c, "Timelapse: captura " + (s + 1) + " de " + shots);
+                if (s < shots - 1) Thread.sleep(every * 1000L);
+            }
+
+            // 2) Tiempos de viaje e incidencias (TomTom).
+            List<Traffic.Dest> dests = Traffic.parseDests(p.getString("dests", DEFAULT_DESTS));
+            List<Traffic.Incident> inc = new ArrayList<>();
+            Bitmap map = null;
+            String note;
+            if (key.isEmpty()) {
+                note = "Sin clave de TomTom: pon la tuya en Ajustes para ver tiempos, incidencias y mapa";
+                AppLog.add(c, note);
+            } else {
+                note = "Tiempos e incidencias: TomTom · cámaras: DGT · comparado con lo habitual a esta hora";
+                for (Traffic.Dest d : dests) {
+                    try {
+                        double[] to = Traffic.locate(c, d.where);
+                        d.lat = to[0];
+                        d.lon = to[1];
+                        Traffic.travel(key, at[0], at[1], d);
+                        AppLog.add(c, d.name + ": " + d.liveMin + " min (habitual " + d.usualMin + ")");
+                    } catch (Exception e) {
+                        d.error = e.getMessage() == null ? "error" : e.getMessage();
+                        AppLog.add(c, d.name + ": " + d.error);
+                    }
+                }
+                try {
+                    inc = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 5)));
+                    AppLog.add(c, "Incidencias: " + inc.size());
+                } catch (Exception e) {
+                    AppLog.add(c, "Incidencias: " + e.getMessage());
+                }
+                try {
+                    map = TrafficGif.label(Traffic.map(key, at[0], at[1], 14, W, TOP_H), "🗺️ Tráfico ahora");
+                } catch (Exception e) {
+                    AppLog.add(c, "Mapa: " + e.getMessage());
+                }
+            }
+
+            // 3) GIF.
+            String tag = p.getString("tag", DEFAULT_TAG).trim();
+            Bitmap panel = TrafficGif.panel(tag, dests, inc, note, W);
+            List<List<Bitmap>> tops = new ArrayList<>();
+            for (List<Bitmap> fr : cams) {
+                if (fr.isEmpty()) continue;
+                // Cada captura se ve ~0,35 s (5 fotogramas de 70 ms).
+                List<Bitmap> slow = new ArrayList<>();
+                for (Bitmap bm : fr) for (int k = 0; k < 5; k++) slow.add(bm);
+                tops.add(slow);
+            }
+            if (map != null) tops.add(java.util.Collections.singletonList(map));
+            byte[] gif;
+            if (tops.isEmpty()) {
+                List<Bitmap> one = new ArrayList<>();
+                one.add(panel);
+                gif = GifWriter.encode(one, 100);
+            } else {
+                int speed = 28, trans = tops.size() > 1 ? (W + speed - 1) / speed : 0, total = 0;
+                int[] holds = new int[tops.size()];
+                for (int i = 0; i < tops.size(); i++) {
+                    holds[i] = Math.max(43, tops.get(i).size()) + (tops.get(i).size() == 1 ? 14 : 0);
+                    total += holds[i] + trans;
+                }
+                List<Bitmap> frames = new ArrayList<>();
+                for (int i = 0; i < total; i++) frames.add(panel);
+                gif = GifWriter.encodeAnimatedTops(frames, 7, tops, holds, speed);
+            }
+            Uri u = GifWriter.save(c, gif, GIF);
+            GifWriter.saveDownload(c, gif, GIF, "image/gif");
+
+            // 4) Texto (280) a fichero y portapapeles.
+            String txt = tweet(tag, dests, inc);
+            GifWriter.saveDownload(c, txt.getBytes("UTF-8"), TXT, "text/plain");
+            final Context app = c.getApplicationContext();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                try {
+                    app.getSystemService(android.content.ClipboardManager.class)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Tráfico", txt));
+                    AppLog.add(app, "Texto copiado al portapapeles");
+                } catch (Exception e) {
+                    AppLog.add(app, "No se pudo copiar al portapapeles: " + e.getClass().getSimpleName());
+                }
+            });
+            p.edit().putString("last_text", txt).putString("last_uri", u == null ? "" : u.toString())
+                    .putLong("last_ok", System.currentTimeMillis()).apply();
+            String sum = String.format(Locale.getDefault(), "GIF (%d KB) y texto guardados en Descargas/NetatmoTemp", gif.length / 1024);
+            AppLog.add(c, sum);
+            return sum;
+        }
+    }
+
+    static String tweet(String tag, List<Traffic.Dest> dests, List<Traffic.Incident> inc) {
+        Locale l = new Locale("es", "ES");
+        String head = "🚦 Tráfico" + (tag.isEmpty() ? "" : " desde " + tag) + " ("
+                + new java.text.SimpleDateFormat("HH:mm", l).format(new java.util.Date()) + ")";
+        List<String> items = new ArrayList<>();
+        for (Traffic.Dest d : dests) {
+            if (d.liveMin < 0) continue;
+            String n = d.name.replaceAll("\\s*\\(.*\\)", "");
+            items.add(n + " " + d.liveMin + " min" + (d.delayMin >= 1 ? String.format(l, " (+%d)", d.delayMin) : ""));
+        }
+        List<String> incs = new ArrayList<>();
+        for (int i = 0; i < Math.min(2, inc.size()); i++) {
+            Traffic.Incident in = inc.get(i);
+            incs.add(in.icon + " " + (in.road.isEmpty() ? "" : in.road + " ") + in.what
+                    + (in.delayMin > 0 ? String.format(l, " (+%d min)", in.delayMin) : ""));
+        }
+        for (int ni = incs.size(); ni >= 0; ni--)
+            for (int n = items.size(); n >= 0; n--)
+                for (int t = 1; t >= 0; t--) {
+                    StringBuilder b = new StringBuilder(head);
+                    if (n > 0) b.append('\n').append(String.join(" · ", items.subList(0, n)));
+                    if (ni > 0) b.append('\n').append(String.join("\n", incs.subList(0, ni)));
+                    else if (n > 0 && inc.isEmpty()) b.append("\n✅ Sin incidencias en la zona");
+                    if (t == 1) b.append("\n#tráfico #Alcorcón");
+                    if (xLength(b.toString()) <= 280) return b.toString();
+                }
+        return head;
+    }
+
+    static int xLength(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            n += (cp > 0x2000) ? 2 : 1;
+            i += Character.charCount(cp);
+        }
+        return n;
+    }
+}

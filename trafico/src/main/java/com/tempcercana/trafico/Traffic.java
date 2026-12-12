@@ -1,0 +1,278 @@
+package com.tempcercana.trafico;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.location.Location;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Datos de tráfico: tiempos de viaje e incidencias (TomTom), mapa de tráfico y cámaras de la DGT. */
+final class Traffic {
+    private Traffic() {}
+
+    static final String PREFS = "trafico";
+
+    static final class Dest {
+        String name = "", where = "";
+        double lat = Double.NaN, lon = Double.NaN;
+        int liveMin = -1, usualMin = -1, delayMin = 0;
+        String error = "";
+    }
+
+    static final class Incident {
+        String icon = "⚠️", what = "", road = "", where = "";
+        int delayMin = 0, magnitude = 0;
+        float distM;
+    }
+
+    // ---------- HTTP ----------
+
+    static byte[] getBytes(String url) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(20000);
+        con.setReadTimeout(40000);
+        con.setRequestProperty("User-Agent", "TraficoCerca/1.0 (Android)");
+        try {
+            int code = con.getResponseCode();
+            if (code != 200) {
+                String msg = "";
+                try (InputStream es = con.getErrorStream()) {
+                    if (es != null) { byte[] b = new byte[300]; int n = es.read(b); if (n > 0) msg = new String(b, 0, n, "UTF-8"); }
+                } catch (Exception ignored) {}
+                throw new Exception("HTTP " + code + " en " + new URL(url).getHost() + (msg.isEmpty() ? "" : ": " + msg.replace('\n', ' ')));
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (InputStream is = con.getInputStream()) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = is.read(buf)) > 0 && bos.size() < 20_000_000) bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } finally {
+            con.disconnect();
+        }
+    }
+
+    static String get(String url) throws Exception {
+        return new String(getBytes(url), "UTF-8");
+    }
+
+    // ---------- Lugares ----------
+
+    static double[] parseCoords(String txt) {
+        if (txt == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(-?\\d{1,2}\\.\\d+)\\s*,\\s*(-?\\d{1,3}\\.\\d+)").matcher(txt);
+        if (!m.find()) return null;
+        return new double[]{Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2))};
+    }
+
+    /** Dirección o nombre de un sitio → coordenadas (OpenStreetMap; se guarda para no repetir). */
+    static double[] locate(Context c, String q) throws Exception {
+        double[] at = parseCoords(q);
+        if (at != null) return at;
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String key = "geo:" + q.trim().toLowerCase(Locale.ROOT);
+        String cached = p.getString(key, "");
+        if (!cached.isEmpty()) return parseCoords(cached);
+        String json = get("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=es&q="
+                + URLEncoder.encode(q, "UTF-8"));
+        JSONArray a = new JSONArray(json);
+        if (a.length() == 0) throw new Exception("no se encuentra «" + q + "» (pon sus coordenadas)");
+        double lat = a.getJSONObject(0).getDouble("lat"), lon = a.getJSONObject(0).getDouble("lon");
+        p.edit().putString(key, String.format(Locale.US, "%.6f, %.6f", lat, lon)).apply();
+        Thread.sleep(1100); // Nominatim pide como mucho una consulta por segundo
+        return new double[]{lat, lon};
+    }
+
+    /** Destinos: una línea por destino, "Nombre | dirección o lat, lon". */
+    static List<Dest> parseDests(String txt) {
+        List<Dest> out = new ArrayList<>();
+        for (String line : txt.split("\n")) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            Dest d = new Dest();
+            int bar = line.indexOf('|');
+            d.name = (bar > 0 ? line.substring(0, bar) : line).trim();
+            d.where = (bar > 0 ? line.substring(bar + 1) : line).trim();
+            out.add(d);
+        }
+        return out;
+    }
+
+    // ---------- TomTom ----------
+
+    /** Tiempo de viaje con el tráfico de ahora y el habitual a esta hora (minutos). */
+    static void travel(String key, double fLat, double fLon, Dest d) throws Exception {
+        String url = String.format(Locale.US,
+                "https://api.tomtom.com/routing/1/calculateRoute/%.6f,%.6f:%.6f,%.6f/json?key=%s"
+                        + "&traffic=true&travelMode=car&routeType=fastest&computeTravelTimeFor=all",
+                fLat, fLon, d.lat, d.lon, URLEncoder.encode(key, "UTF-8"));
+        JSONObject sum = new JSONObject(get(url)).getJSONArray("routes").getJSONObject(0).getJSONObject("summary");
+        int live = sum.optInt("liveTrafficIncidentsTravelTimeInSeconds", sum.optInt("travelTimeInSeconds", -1));
+        int usual = sum.optInt("historicTrafficTravelTimeInSeconds", sum.optInt("noTrafficTravelTimeInSeconds", -1));
+        d.liveMin = live < 0 ? -1 : Math.max(1, Math.round(live / 60f));
+        d.usualMin = usual < 0 ? -1 : Math.max(1, Math.round(usual / 60f));
+        int delay = sum.optInt("trafficDelayInSeconds", Math.max(0, live - usual));
+        d.delayMin = d.usualMin > 0 ? Math.max(0, d.liveMin - d.usualMin) : Math.round(delay / 60f);
+    }
+
+    /** Incidencias en un recuadro de ~r km alrededor de (lat, lon), las más importantes primero. */
+    static List<Incident> incidents(String key, double lat, double lon, double rKm) throws Exception {
+        double dLat = rKm / 111.0, dLon = rKm / (111.0 * Math.cos(Math.toRadians(lat)));
+        String fields = "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,"
+                + "events{description,code},from,to,length,delay,roadNumbers}}}";
+        String url = String.format(Locale.US,
+                "https://api.tomtom.com/traffic/services/5/incidentDetails?key=%s&bbox=%.5f,%.5f,%.5f,%.5f"
+                        + "&language=es-ES&timeValidityFilter=present&fields=%s",
+                URLEncoder.encode(key, "UTF-8"), lon - dLon, lat - dLat, lon + dLon, lat + dLat,
+                URLEncoder.encode(fields, "UTF-8"));
+        JSONArray arr = new JSONObject(get(url)).optJSONArray("incidents");
+        List<Incident> out = new ArrayList<>();
+        if (arr == null) return out;
+        float[] dist = new float[1];
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject f = arr.optJSONObject(i);
+            if (f == null) continue;
+            JSONObject pr = f.optJSONObject("properties");
+            if (pr == null) continue;
+            Incident in = new Incident();
+            int cat = pr.optInt("iconCategory", 0);
+            in.icon = icon(cat);
+            JSONArray ev = pr.optJSONArray("events");
+            in.what = ev != null && ev.length() > 0 ? ev.optJSONObject(0).optString("description", "") : "";
+            if (in.what.isEmpty()) in.what = category(cat);
+            JSONArray roads = pr.optJSONArray("roadNumbers");
+            in.road = roads != null && roads.length() > 0 ? roads.optString(0, "") : "";
+            String from = pr.optString("from", ""), to = pr.optString("to", "");
+            in.where = from.isEmpty() ? to : (to.isEmpty() || to.equals(from) ? from : from + " → " + to);
+            in.delayMin = Math.round(pr.optInt("delay", 0) / 60f);
+            in.magnitude = pr.optInt("magnitudeOfDelay", 0);
+            // Distancia al primer punto de la incidencia.
+            JSONObject g = f.optJSONObject("geometry");
+            double iLat = lat, iLon = lon;
+            if (g != null) {
+                JSONArray co = g.optJSONArray("coordinates");
+                if (co != null && co.length() > 0) {
+                    JSONArray p0 = co.optJSONArray(0);
+                    if (p0 != null && p0.length() >= 2) { iLon = p0.optDouble(0); iLat = p0.optDouble(1); }
+                    else if (co.length() >= 2 && !(co.opt(0) instanceof JSONArray)) { iLon = co.optDouble(0); iLat = co.optDouble(1); }
+                }
+            }
+            Location.distanceBetween(lat, lon, iLat, iLon, dist);
+            in.distM = dist[0];
+            out.add(in);
+        }
+        // Primero los cortes y accidentes, luego por retraso y por cercanía.
+        out.sort((a, b) -> {
+            int pa = priority(a), pb = priority(b);
+            if (pa != pb) return pb - pa;
+            if (a.delayMin != b.delayMin) return b.delayMin - a.delayMin;
+            return Float.compare(a.distM, b.distM);
+        });
+        return out;
+    }
+
+    private static int priority(Incident i) {
+        if (i.icon.equals("⛔")) return 5;
+        if (i.icon.equals("💥")) return 4;
+        return i.magnitude;
+    }
+
+    static String icon(int cat) {
+        switch (cat) {
+            case 1: return "💥";      // accidente
+            case 6: return "🚗";      // atasco
+            case 7: return "🚧";      // carril cortado
+            case 8: return "⛔";      // carretera cortada
+            case 9: return "🚧";      // obras
+            case 2: case 4: case 10: case 11: return "🌫️"; // niebla, lluvia, viento, inundación
+            case 3: case 5: return "🧊"; // hielo
+            case 14: return "🚙";     // vehículo averiado
+            default: return "⚠️";
+        }
+    }
+
+    static String category(int cat) {
+        switch (cat) {
+            case 1: return "Accidente";
+            case 6: return "Retención";
+            case 7: return "Carril cortado";
+            case 8: return "Carretera cortada";
+            case 9: return "Obras";
+            case 14: return "Vehículo averiado";
+            default: return "Incidencia";
+        }
+    }
+
+    /** Mapa de tráfico (TomTom, estilo oscuro + flujo) de w x h centrado en (lat, lon). */
+    static Bitmap map(String key, double lat, double lon, int zoom, int w, int h) throws Exception {
+        double n = Math.pow(2, zoom);
+        double xt = (lon + 180) / 360 * n;
+        double yt = (1 - Math.log(Math.tan(Math.toRadians(lat)) + 1 / Math.cos(Math.toRadians(lat))) / Math.PI) / 2 * n;
+        int cx = (int) Math.floor(xt), cy = (int) Math.floor(yt);
+        // Píxel del centro dentro del mosaico de 3x3 teselas (256 px).
+        double px = (xt - cx + 1) * 256, py = (yt - cy + 1) * 256;
+        Bitmap mosaic = Bitmap.createBitmap(768, 768, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(mosaic);
+        cv.drawColor(0xFF1B1F24);
+        Paint flowPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        String k = URLEncoder.encode(key, "UTF-8");
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int tx = cx + dx, ty = cy + dy;
+                float ox = (dx + 1) * 256, oy = (dy + 1) * 256;
+                try {
+                    byte[] b = getBytes("https://api.tomtom.com/map/1/tile/basic/night/" + zoom + "/" + tx + "/" + ty + ".png?key=" + k);
+                    Bitmap t = BitmapFactory.decodeByteArray(b, 0, b.length);
+                    if (t != null) cv.drawBitmap(t, ox, oy, null);
+                } catch (Exception ignored) {}
+                try {
+                    byte[] b = getBytes("https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/" + zoom + "/" + tx + "/" + ty + ".png?key=" + k);
+                    Bitmap t = BitmapFactory.decodeByteArray(b, 0, b.length);
+                    if (t != null) cv.drawBitmap(t, ox, oy, flowPaint);
+                } catch (Exception ignored) {}
+            }
+        // Recorte centrado, escalado para cubrir w x h.
+        float scale = Math.max(w / 512f, h / 512f);
+        float sw = w / scale, sh = h / scale;
+        int left = (int) Math.max(0, Math.min(768 - sw, px - sw / 2)), top = (int) Math.max(0, Math.min(768 - sh, py - sh / 2));
+        Bitmap crop = Bitmap.createBitmap(mosaic, left, top, (int) sw, (int) sh);
+        Bitmap out = Bitmap.createScaledBitmap(crop, w, h, true);
+        // Marca del punto de referencia.
+        Canvas oc = new Canvas(out);
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float mx = (float) ((px - left) * scale), my = (float) ((py - top) * scale);
+        dot.setColor(0xFFFFFFFF);
+        oc.drawCircle(mx, my, 9, dot);
+        dot.setColor(0xFF2D7DFF);
+        oc.drawCircle(mx, my, 6, dot);
+        return out;
+    }
+
+    /** Una imagen de cámara (cualquier tamaño) ajustada a w x h. */
+    static Bitmap camera(String url, int w, int h) throws Exception {
+        byte[] b = getBytes(url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis());
+        Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length);
+        if (bm == null) throw new Exception("imagen no válida");
+        Bitmap s = Bitmap.createScaledBitmap(bm, w, h, true);
+        Bitmap out = s.copy(Bitmap.Config.RGB_565, false); // la mitad de memoria
+        if (s != bm) s.recycle();
+        bm.recycle();
+        return out;
+    }
+}

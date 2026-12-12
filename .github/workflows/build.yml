@@ -27,6 +27,7 @@ jobs:
           gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk NetatmoTemp.apk
           cp gasolina/build/outputs/apk/release/gasolina-release.apk GasolinaCerca.apk
+          cp trafico/build/outputs/apk/release/trafico-release.apk TraficoCerca.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -34,6 +35,7 @@ jobs:
           path: |
             NetatmoTemp.apk
             GasolinaCerca.apk
+            TraficoCerca.apk
 
       - name: Publicar release
         if: github.ref == 'refs/heads/main'
@@ -45,3 +47,4 @@ jobs:
           files: |
             NetatmoTemp.apk
             GasolinaCerca.apk
+            TraficoCerca.apk
