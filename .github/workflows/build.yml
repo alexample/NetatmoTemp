@@ -26,11 +26,14 @@ jobs:
         run: |
           gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk NetatmoTemp.apk
+          cp gasolina/build/outputs/apk/release/gasolina-release.apk GasolinaCerca.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: NetatmoTemp-apk
-          path: NetatmoTemp.apk
+          path: |
+            NetatmoTemp.apk
+            GasolinaCerca.apk
 
       - name: Publicar release
         if: github.ref == 'refs/heads/main'
@@ -39,4 +42,6 @@ jobs:
           tag_name: latest
           name: Ultima version
           make_latest: true
-          files: NetatmoTemp.apk
+          files: |
+            NetatmoTemp.apk
+            GasolinaCerca.apk

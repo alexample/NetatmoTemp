@@ -1,0 +1,132 @@
+package com.tempcercana.gasolina;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.location.Location;
+import android.location.LocationManager;
+import android.net.Uri;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Genera el GIF de precios (y el texto) y lo guarda junto a los de NetatmoTemp. */
+final class Gen {
+    private Gen() {}
+
+    static final String DEFAULT_REF = "Calle José Saramago, Alcorcón";
+    static final String DEFAULT_TAG = "#Ensanchesur";
+    static final String GIF = "gasolina.gif", TXT = "gasolina.txt";
+    private static final Object LOCK = new Object();
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(Fuel.PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Devuelve un resumen; los errores salen como excepción (y quedan en el registro). */
+    static String run(Context c) throws Exception {
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(c);
+            AppLog.add(c, "Generando…");
+            // 1) Punto de referencia.
+            String ref = p.getString("ref", DEFAULT_REF).trim();
+            double[] at = Fuel.parseCoords(ref);
+            if (at == null && !ref.isEmpty()) {
+                try { at = Fuel.geocode(c, ref); }
+                catch (Exception e) { AppLog.add(c, "No se pudo localizar la dirección: " + e.getMessage()); }
+            }
+            if (at == null) at = lastLocation(c);
+            if (at == null) throw new Exception("Sin punto de referencia: pon una dirección o coordenadas");
+            AppLog.add(c, String.format(Locale.US, "Referencia: %.5f, %.5f", at[0], at[1]));
+            // 2) Precios.
+            int radius = Math.max(500, p.getInt("radius_m", 3000));
+            int max = Math.max(1, Math.min(12, p.getInt("max", 8)));
+            List<Fuel.Station> all = Fuel.fetch(p.getString("province", "28"), at[0], at[1]);
+            List<Fuel.Station> near = new ArrayList<>();
+            for (Fuel.Station s : all) if (s.distM <= radius) near.add(s);
+            AppLog.add(c, "Gasolineras: " + all.size() + " en la provincia, " + near.size() + " a menos de " + radius + " m");
+            List<Fuel.Row> g95 = Fuel.rows(c, near, Fuel.G95);
+            List<Fuel.Row> goa = Fuel.rows(c, near, Fuel.GOA);
+            // 3) GIF: una página por carburante.
+            String where = p.getString("tag", DEFAULT_TAG).trim();
+            String sub = (where.isEmpty() ? "" : where + " · ") + "a menos de " + fmtKm(radius);
+            // Mismo alto en las dos páginas: el de la que tenga más filas.
+            int slots = Math.max(1, Math.max(Math.min(max, g95.size()), Math.min(max, goa.size())));
+            List<Bitmap> pages = new ArrayList<>();
+            pages.add(FuelGif.page("Gasolina 95", sub, g95, slots, 600));
+            pages.add(FuelGif.page("Gasóleo A", sub, goa, slots, 600));
+            byte[] gif = GifWriter.encodeFlat(pages, 500);
+            Uri u1 = GifWriter.save(c, gif, GIF);
+            GifWriter.saveDownload(c, gif, GIF, "image/gif");
+            // 4) Texto para X (280 caracteres).
+            String txt = tweet(where, g95, goa);
+            GifWriter.saveDownload(c, txt.getBytes("UTF-8"), TXT, "text/plain");
+            p.edit().putString("last_text", txt).putString("last_uri", u1 == null ? "" : u1.toString())
+                    .putLong("last_ok", System.currentTimeMillis()).apply();
+            String sum = "GIF y texto guardados en Descargas/NetatmoTemp (" + g95.size() + " de gasolina, " + goa.size() + " de gasóleo)";
+            AppLog.add(c, sum);
+            return sum;
+        }
+    }
+
+    private static String fmtKm(int m) {
+        return m % 1000 == 0 ? (m / 1000) + " km" : String.format(Locale.getDefault(), "%.1f km", m / 1000f);
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private static double[] lastLocation(Context c) {
+        try {
+            LocationManager lm = c.getSystemService(LocationManager.class);
+            Location best = null;
+            for (String prov : lm.getProviders(true)) {
+                Location l = lm.getLastKnownLocation(prov);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+            return best == null ? null : new double[]{best.getLatitude(), best.getLongitude()};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---------- Texto ----------
+
+    private static String item(Fuel.Row r, Locale l) {
+        String brand = FuelGif.cap1(r.st.brand.isEmpty() ? "Gasolinera" : r.st.brand);
+        if (brand.length() > 14) brand = brand.substring(0, 14).trim();
+        String ch = "";
+        if (!Double.isNaN(r.prev)) {
+            double d = r.price - r.prev;
+            ch = Math.abs(d) < 0.0005 ? " =" : String.format(l, " %s%.3f", d < 0 ? "▼" : "▲", Math.abs(d));
+        }
+        return String.format(l, "%.3f %s%s", r.price, brand, ch);
+    }
+
+    static String tweet(String where, List<Fuel.Row> g95, List<Fuel.Row> goa) {
+        Locale l = new Locale("es", "ES");
+        String head = "⛽ Gasolineras más baratas" + (where.isEmpty() ? "" : " cerca de " + where)
+                + " (" + new java.text.SimpleDateFormat("dd/MM HH:mm", l).format(new java.util.Date()) + ")";
+        for (int n = 4; n >= 1; n--) {
+            for (int tag = 1; tag >= 0; tag--) {
+                StringBuilder b = new StringBuilder(head);
+                b.append("\nGasolina 95: ");
+                for (int i = 0; i < Math.min(n, g95.size()); i++) b.append(i > 0 ? " · " : "").append(item(g95.get(i), l));
+                b.append("\nGasóleo A: ");
+                for (int i = 0; i < Math.min(n, goa.size()); i++) b.append(i > 0 ? " · " : "").append(item(goa.get(i), l));
+                if (tag == 1) b.append("\n#gasolina #Alcorcón");
+                if (xLength(b.toString()) <= 280) return b.toString();
+            }
+        }
+        return head;
+    }
+
+    static int xLength(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            n += (cp > 0x2000) ? 2 : 1;
+            i += Character.charCount(cp);
+        }
+        return n;
+    }
+}
