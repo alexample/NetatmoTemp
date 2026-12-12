@@ -31,6 +31,90 @@ final class ModernBanner {
         double[] temps;
         int[] probs, codes;
         boolean[] days;
+        // Previsión por días.
+        String[] dDates;
+        int[] dCodes, dProbs;
+        double[] dMax, dMin, dRain;
+    }
+
+    /** Página de la semana: un día por columna con icono, máxima, mínima, barra de rango y lluvia. Mismo alto que render(). */
+    static Bitmap renderWeek(Data d, int w) {
+        float u = w / 600f;
+        int h = Math.round(340 * u);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(BG);
+        Locale l = new Locale("es", "ES");
+        Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
+        Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
+        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        float pad = 20 * u;
+        Paint cap = text(med, 15 * u, SUB);
+        cap.setLetterSpacing(0.12f);
+        String place = d.place == null ? "" : d.place.toUpperCase(l);
+        c.drawText(ellipsize("PRÓXIMOS DÍAS" + (place.isEmpty() ? "" : " · " + place), cap, w - 2 * pad), pad + 8 * u, 40 * u, cap);
+        int n = d.dDates == null ? 0 : Math.min(7, d.dDates.length);
+        if (n == 0) {
+            c.drawText("Sin previsión por días", pad + 8 * u, 120 * u, text(reg, 20 * u, SUB));
+            return b;
+        }
+        double wMin = Double.MAX_VALUE, wMax = -Double.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            if (!Double.isNaN(d.dMin[i])) wMin = Math.min(wMin, d.dMin[i]);
+            if (!Double.isNaN(d.dMax[i])) wMax = Math.max(wMax, d.dMax[i]);
+        }
+        double span = Math.max(1, wMax - wMin);
+        float colW = (w - 2 * pad) / n;
+        String[] wd = {"Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"};
+        Paint day = text(med, 16 * u, FG);
+        day.setTextAlign(Paint.Align.CENTER);
+        Paint date = text(reg, 12 * u, DIM);
+        date.setTextAlign(Paint.Align.CENTER);
+        Paint mx = text(reg, 20 * u, FG);
+        mx.setTextAlign(Paint.Align.CENTER);
+        Paint mn = text(light, 17 * u, SUB);
+        mn.setTextAlign(Paint.Align.CENTER);
+        Paint rain = text(med, 13 * u, RAIN);
+        rain.setTextAlign(Paint.Align.CENTER);
+        Paint rainMm = text(reg, 11 * u, RAIN);
+        rainMm.setTextAlign(Paint.Align.CENTER);
+        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+        track.setColor(LINE);
+        Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bar.setColor(ACCENT);
+        Paint sep = new Paint();
+        sep.setColor(LINE);
+        float barTop = 186 * u, barBot = 262 * u;
+        for (int i = 0; i < n; i++) {
+            float cx = pad + colW * i + colW / 2;
+            if (i > 0) c.drawRect(pad + colW * i, 62 * u, pad + colW * i + 1, h - 14 * u, sep);
+            String label = "";
+            String dd = d.dDates[i];
+            try {
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                cal.set(Integer.parseInt(dd.substring(0, 4)), Integer.parseInt(dd.substring(5, 7)) - 1, Integer.parseInt(dd.substring(8, 10)));
+                label = i == 0 ? "Hoy" : wd[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1];
+                c.drawText(dd.substring(8, 10) + "/" + dd.substring(5, 7), cx, 98 * u, date);
+            } catch (Exception ignored) {}
+            c.drawText(label, cx, 80 * u, day);
+            icon(c, d.dCodes[i], true, cx, 128 * u, 17 * u);
+            if (!Double.isNaN(d.dMax[i])) c.drawText(String.format(l, "%.0f°", d.dMax[i]), cx, 178 * u, mx);
+            // Barra vertical del rango del día dentro del rango de la semana.
+            c.drawRoundRect(new RectF(cx - 3 * u, barTop, cx + 3 * u, barBot), 3 * u, 3 * u, track);
+            if (!Double.isNaN(d.dMax[i]) && !Double.isNaN(d.dMin[i])) {
+                float y1 = (float) (barBot - (d.dMax[i] - wMin) / span * (barBot - barTop));
+                float y2 = (float) (barBot - (d.dMin[i] - wMin) / span * (barBot - barTop));
+                c.drawRoundRect(new RectF(cx - 3 * u, y1, cx + 3 * u, Math.max(y2, y1 + 6 * u)), 3 * u, 3 * u, bar);
+            }
+            if (!Double.isNaN(d.dMin[i])) c.drawText(String.format(l, "%.0f°", d.dMin[i]), cx, 286 * u, mn);
+            int pr = d.dProbs == null ? 0 : d.dProbs[i];
+            double mm = d.dRain == null ? 0 : d.dRain[i];
+            if (pr >= 10 || mm >= 0.1) {
+                c.drawText(pr + "%", cx, 310 * u, rain);
+                if (mm >= 0.1) c.drawText(String.format(l, "%.1f mm", mm), cx, 327 * u, rainMm);
+            }
+        }
+        return b;
     }
 
     static Bitmap render(Data d, int w) {

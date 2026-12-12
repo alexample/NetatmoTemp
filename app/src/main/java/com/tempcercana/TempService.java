@@ -1505,26 +1505,40 @@ public class TempService extends Service {
                 d.probs = fc.probs;
                 d.codes = fc.codes;
                 d.days = fc.days;
+                d.dDates = fc.dDates;
+                d.dCodes = fc.dCodes;
+                d.dProbs = fc.dProbs;
+                d.dMax = fc.dMax;
+                d.dMin = fc.dMin;
+                d.dRain = fc.dRain;
             }
             final int W = 600;
             Bitmap banner = ModernBanner.render(d, W);
+            // Abajo se alternan el tiempo actual y la previsión por días (~6 s cada uno).
+            Bitmap week = d.dDates != null && d.dDates.length > 0 ? ModernBanner.renderWeek(d, W) : null;
             List<List<Bitmap>> cams = fetchCams(W);
             lastBannerStill = cams.isEmpty() ? banner : stack(cams.get(0).get(0), banner);
             byte[] gif;
             if (cams.isEmpty()) {
                 List<Bitmap> one = new ArrayList<>();
                 one.add(banner);
-                gif = GifWriter.encode(one, 100);
+                if (week != null) one.add(week);
+                gif = GifWriter.encode(one, week != null ? 600 : 100);
             } else {
                 // Foto: ~3 s fija; GIF animado: lo que dure (hasta ~4 s). Transición de ~1,5 s.
-                int speed = 28, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0, total = 0;
+                int speed = 28, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0, cycle = 0;
                 int[] holds = new int[cams.size()];
                 for (int i = 0; i < cams.size(); i++) {
                     holds[i] = Math.max(43, cams.get(i).size());
-                    total += holds[i] + trans;
+                    cycle += holds[i] + trans;
                 }
+                // Vueltas completas de cámaras que cubran las dos páginas de abajo, para que el GIF
+                // se repita sin saltos.
+                int block = 86, total = cycle;
+                if (week != null) total = cycle * (int) Math.ceil(2.0 * block / cycle);
+                int half = total / 2;
                 List<Bitmap> frames = new ArrayList<>();
-                for (int i = 0; i < total; i++) frames.add(banner);
+                for (int i = 0; i < total; i++) frames.add(week == null || i < half ? banner : week);
                 gif = GifWriter.encodeAnimatedTops(frames, 7, cams, holds, speed);
             }
             lastGifBytes = gif;

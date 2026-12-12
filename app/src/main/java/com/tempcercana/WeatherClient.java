@@ -32,13 +32,18 @@ public class WeatherClient {
         public double curGust = Double.NaN;      // km/h
         public double curTemp = Double.NaN;      // °C (estimación del modelo, no una estación)
         public double curHum = Double.NaN;       // %
+        // Previsión por días (hasta 7): fecha "aaaa-mm-dd", estado, máx/mín, prob. y mm de lluvia.
+        public String[] dDates;
+        public int[] dCodes, dProbs;
+        public double[] dMax, dMin, dRain;
     }
 
     public static Forecast fetch(double lat, double lon) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
                         + "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
-                        + "&forecast_hours=25&timezone=auto", lat, lon);
+                        + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum"
+                        + "&forecast_hours=25&forecast_days=7&timezone=auto", lat, lon);
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(15000);
         con.setReadTimeout(20000);
@@ -79,6 +84,28 @@ public class WeatherClient {
                 f.probs[i] = p == null || p.isNull(i) ? 0 : p.optInt(i, 0);
                 f.codes[i] = wc == null || wc.isNull(i) ? -1 : wc.optInt(i, -1);
                 f.days[i] = dy == null || dy.optInt(i, 1) == 1;
+            }
+            JSONObject dl = j.optJSONObject("daily");
+            if (dl != null && dl.optJSONArray("time") != null) {
+                JSONArray dt = dl.getJSONArray("time");
+                int m = dt.length();
+                f.dDates = new String[m];
+                f.dCodes = new int[m];
+                f.dProbs = new int[m];
+                f.dMax = new double[m];
+                f.dMin = new double[m];
+                f.dRain = new double[m];
+                JSONArray a1 = dl.optJSONArray("weather_code"), a2 = dl.optJSONArray("temperature_2m_max"),
+                        a3 = dl.optJSONArray("temperature_2m_min"), a4 = dl.optJSONArray("precipitation_probability_max"),
+                        a5 = dl.optJSONArray("precipitation_sum");
+                for (int i = 0; i < m; i++) {
+                    f.dDates[i] = dt.optString(i, "");
+                    f.dCodes[i] = a1 == null || a1.isNull(i) ? -1 : a1.optInt(i, -1);
+                    f.dMax[i] = a2 == null || a2.isNull(i) ? Double.NaN : a2.optDouble(i);
+                    f.dMin[i] = a3 == null || a3.isNull(i) ? Double.NaN : a3.optDouble(i);
+                    f.dProbs[i] = a4 == null || a4.isNull(i) ? 0 : a4.optInt(i, 0);
+                    f.dRain[i] = a5 == null || a5.isNull(i) ? 0 : a5.optDouble(i, 0);
+                }
             }
             f.fetchedAt = System.currentTimeMillis();
             f.lat = lat;

@@ -540,7 +540,16 @@ public class GifWriter {
             v.put(MediaStore.Downloads.DISPLAY_NAME, name);
             v.put(MediaStore.Downloads.MIME_TYPE, mime);
             v.put(MediaStore.Downloads.RELATIVE_PATH, rel);
-            uri = cr.insert(coll, v);
+            try {
+                uri = cr.insert(coll, v);
+            } catch (Exception e) {
+                // Ya hay un fichero con ese nombre de una instalación anterior (no se puede tocar)
+                // y Android ha agotado los "nombre (1)…(32)": se guarda con la fecha en el nombre.
+                int dot = name.lastIndexOf('.');
+                String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(new java.util.Date());
+                v.put(MediaStore.Downloads.DISPLAY_NAME, dot > 0 ? name.substring(0, dot) + "_" + stamp + name.substring(dot) : name + "_" + stamp);
+                uri = cr.insert(coll, v);
+            }
         }
         if (uri == null) throw new IOException("No se pudo crear " + name);
         try (OutputStream os = cr.openOutputStream(uri, "wt")) {
@@ -569,7 +578,15 @@ public class GifWriter {
             v.put(MediaStore.Images.Media.DISPLAY_NAME, name);
             v.put(MediaStore.Images.Media.MIME_TYPE, "image/gif");
             v.put(MediaStore.Images.Media.RELATIVE_PATH, rel);
-            uri = cr.insert(coll, v);
+            try {
+                uri = cr.insert(coll, v);
+            } catch (Exception e) {
+                // Nombre ocupado por una instalación anterior y sin más "(n)" libres: con la fecha.
+                int dot = name.lastIndexOf('.');
+                String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(new java.util.Date());
+                v.put(MediaStore.Images.Media.DISPLAY_NAME, dot > 0 ? name.substring(0, dot) + "_" + stamp + name.substring(dot) : name + "_" + stamp);
+                uri = cr.insert(coll, v);
+            }
         }
         if (uri == null) throw new IOException("No se pudo guardar el GIF");
         try (OutputStream os = cr.openOutputStream(uri, "wt")) {
