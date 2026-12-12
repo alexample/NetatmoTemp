@@ -176,6 +176,19 @@ public class History {
         return new double[]{now - past(HOUR, 20 * 60_000L, pressure), now - past(24 * HOUR, 60 * 60_000L, pressure)};
     }
 
+    /** Mínima y máxima de las últimas 24 h: {mín, hora mín (ms), máx, hora máx (ms)} o null. */
+    public synchronized double[] stats24() {
+        long cutoff = System.currentTimeMillis() - 24 * HOUR;
+        double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        long tmn = 0, tmx = 0;
+        for (Sample s : recent) {
+            if (s.t < cutoff || Double.isNaN(s.temp)) continue;
+            if (s.temp < mn) { mn = s.temp; tmn = s.t; }
+            if (s.temp > mx) { mx = s.temp; tmx = s.t; }
+        }
+        return mx >= mn ? new double[]{mn, tmn, mx, tmx} : null;
+    }
+
     /** Lluvia acumulada en 24 h: la de la estación si la da; si no, la suma de las horas guardadas. */
     public synchronized double rain24() {
         if (!recent.isEmpty() && !Double.isNaN(recent.get(recent.size() - 1).rain24)) return recent.get(recent.size() - 1).rain24;

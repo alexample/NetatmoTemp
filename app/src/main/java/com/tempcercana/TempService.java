@@ -1597,7 +1597,7 @@ public class TempService extends Service {
     private String tweetText() {
         Locale l = new Locale("es", "ES");
         WeatherClient.Forecast fc = forecast;
-        String where = lastPlace == null ? "" : lastPlace.replaceFirst("^Media de \\d+( estaciones)?( · )?", "").trim();
+        String where = tweetPlace();
         // Diferencia con ayer: del histórico; si no hay dato de hace 24 h, de Open-Meteo (modelo).
         double d = Double.NaN;
         if (history != null) d = history.change(false)[1];
@@ -1653,11 +1653,15 @@ public class TempService extends Service {
                     + (sky.isEmpty() && !temps.isEmpty() ? "que haya " : "") + temps;
         }
         String tag = " #tiempo";
-        // Por orden, lo que se quita si no cabe: hashtag, lluvia, lugar.
+        String precip = precipSentence(l), stats = statsSentence(l);
+        // Por orden, lo que se quita si no cabe: hashtag, estadísticas, previsión de lluvia,
+        // precipitación caída y, por último, el lugar.
         String[][] tries = {
-                {place, rain, tag}, {place, rain, ""}, {place, "", ""}, {"", rain, ""}, {"", "", ""}};
+                {place, rain, tag, precip, stats}, {place, rain, "", precip, stats}, {place, rain, "", precip, ""},
+                {place, "", "", precip, ""}, {place, "", "", "", ""}, {"", "", "", "", ""}};
         for (String[] tr : tries) {
-            String txt = now + tr[0] + vsYesterday + "." + forecastTxt + tr[1] + (forecastTxt.isEmpty() ? "" : ".") + tr[2];
+            String txt = now + tr[0] + vsYesterday + "." + tr[3] + forecastTxt + tr[1]
+                    + (forecastTxt.isEmpty() ? "" : ".") + tr[4] + tr[2];
             if (xLength(txt) <= 280) return txt;
         }
         String txt = now + vsYesterday + ".";
@@ -1827,6 +1831,35 @@ public class TempService extends Service {
                 .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
     }
 
+    /** Lugar en los textos: el de Ajustes (p. ej. #Ensanchesur) o, si está vacío, el de la estación. */
+    private String tweetPlace() {
+        String fixed = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("tweet_place", DEFAULT_TWEET_PLACE).trim();
+        if (!fixed.isEmpty()) return fixed;
+        return lastPlace == null ? "" : lastPlace.replaceFirst("^Media de \\d+( estaciones)?( · )?", "").trim();
+    }
+
+    static final String DEFAULT_TWEET_PLACE = "#Ensanchesur";
+
+    /** Lluvia caída: " Ha llovido 2,4 mm en las últimas 24 h." (o vacío si no ha llovido). */
+    private String precipSentence(Locale l) {
+        double r24 = history != null ? history.rain24() : Double.NaN;
+        WeatherClient.Forecast fc = forecast;
+        double now = fc != null ? fc.curPrecip : Double.NaN;
+        StringBuilder b = new StringBuilder();
+        if (!Double.isNaN(now) && now >= 0.1) b.append(String.format(l, " Está lloviendo (%.1f mm en la última hora).", now));
+        if (!Double.isNaN(r24) && r24 >= 0.1) b.append(String.format(l, " Llevamos %.1f mm en 24 h.", r24));
+        return b.toString();
+    }
+
+    /** Estadística: " En 24 h: máx 14,1 °C (15:20), mín 5,2 °C (07:40)." */
+    private String statsSentence(Locale l) {
+        double[] st = history != null ? history.stats24() : null;
+        if (st == null || st[2] - st[0] < 0.05) return "";
+        java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", l);
+        return String.format(l, " En 24 h: máx %.1f °C (%s), mín %.1f °C (%s).",
+                st[2], hm.format(new Date((long) st[3])), st[0], hm.format(new Date((long) st[1])));
+    }
+
     /**
      * Informe horario en formato tuit (máx. 280 caracteres de X): la frase de ahora y ayer, el estado
      * actual y la previsión cada 2 h. Si no cabe, se quitan horas por el final y luego detalles.
@@ -1844,6 +1877,12 @@ public class TempService extends Service {
         if (!Double.isNaN(lcdHumidity)) nowParts.add(String.format(l, "💧%.0f%%", lcdHumidity));
         double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
         if (!Double.isNaN(wind)) nowParts.add(String.format(l, "💨%.0f km/h", wind));
+        double r24 = history != null ? history.rain24() : Double.NaN;
+        double rNow = fc != null ? fc.curPrecip : Double.NaN;
+        String precip = (!Double.isNaN(rNow) && rNow >= 0.1 ? String.format(l, "🌧️ lloviendo %.1f mm/h", rNow) : "");
+        if (!Double.isNaN(r24) && r24 >= 0.1) precip += (precip.isEmpty() ? "" : " · ") + String.format(l, "☔%.1f mm en 24 h", r24);
+        double[] st = history != null ? history.stats24() : null;
+        String stats = st == null || st[2] - st[0] < 0.05 ? "" : String.format(l, "📊 24 h: máx %.1f° · mín %.1f°", st[2], st[0]);
         List<String> hours = new ArrayList<>();
         if (fc != null && fc.temps != null) {
             for (int i = 2; i < Math.min(13, fc.temps.length); i += 2) {
@@ -1857,17 +1896,23 @@ public class TempService extends Service {
         }
         // Intentos de más a menos completo hasta que quepa.
         for (int withPlace = 1; withPlace >= 0; withPlace--) {
+          for (int wp = 1; wp >= 0; wp--) {
+           for (int ws = 1; ws >= 0; ws--) {
             for (int np = nowParts.size(); np >= 0; np--) {
                 for (int nh = hours.size(); nh >= 0; nh--) {
                     for (int tag = 1; tag >= 0; tag--) {
                         StringBuilder b = new StringBuilder(withPlace == 1 ? first : firstNoPlace);
                         if (np > 0) b.append('\n').append(String.join(" · ", nowParts.subList(0, np)));
+                        if (wp == 1 && !precip.isEmpty()) b.append('\n').append(precip);
+                        if (ws == 1 && !stats.isEmpty()) b.append('\n').append(stats);
                         if (nh > 0) b.append("\nPróximas horas: ").append(String.join(" · ", hours.subList(0, nh)));
                         if (tag == 1) b.append("\n#tiempo");
                         if (xLength(b.toString()) <= 280) return b.toString();
                     }
                 }
             }
+           }
+          }
         }
         return tweet;
     }

@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
     private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
-    private EditText xTimes, camUrls;
+    private EditText xTimes, camUrls, tweetPlace;
     private TextView xText;
     private android.widget.RadioGroup viewMode, watchImage;
     private static final String[] VIEW_MODES = {
@@ -263,6 +263,8 @@ public class MainActivity extends Activity {
                         : "Guardado. Próxima: " + nx, Toast.LENGTH_LONG).show();
             }, 1500);
         });
+        tweetPlace = field(root, "Lugar en el tuit y el informe (vacío = el de la estación)",
+                p.getString("tweet_place", TempService.DEFAULT_TWEET_PLACE), false);
         root.addView(applyX);
         root.addView(testX);
 
@@ -419,6 +421,7 @@ public class MainActivity extends Activity {
                 j.put("x_auto_open", p.getBoolean("x_auto_open", false));
                 j.put("x_times", p.getString("x_times", "09:00, 14:00, 21:00"));
                 j.put("cam_urls", p.getString("cam_urls", TempService.DEFAULT_CAMS));
+                j.put("tweet_place", p.getString("tweet_place", TempService.DEFAULT_TWEET_PLACE));
                 try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
                 }
@@ -456,6 +459,7 @@ public class MainActivity extends Activity {
                 if (j.has("gif_auto")) e.putBoolean("gif_auto", j.optBoolean("gif_auto", false));
                 if (j.has("x_enabled")) e.putBoolean("x_enabled", j.optBoolean("x_enabled", false));
                 if (j.has("x_auto_open")) e.putBoolean("x_auto_open", j.optBoolean("x_auto_open", false));
+                if (j.has("tweet_place")) e.putString("tweet_place", j.optString("tweet_place", TempService.DEFAULT_TWEET_PLACE));
                 if (j.has("cam_urls")) e.putString("cam_urls", j.optString("cam_urls", TempService.DEFAULT_CAMS));
                 if (j.has("x_times")) e.putString("x_times", j.optString("x_times", "09:00, 14:00, 21:00"));
                 e.commit();
@@ -511,6 +515,7 @@ public class MainActivity extends Activity {
                 .putBoolean("x_auto_open", xAutoOpen.isChecked())
                 .putString("x_times", xTimes.getText().toString().trim())
                 .putString("cam_urls", camUrls.getText().toString().trim())
+                .putString("tweet_place", tweetPlace.getText().toString().trim())
                 .apply();
         shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
         NetatmoClient.resetThrottle(); // credenciales o ajustes nuevos: consultar a Netatmo de verdad
