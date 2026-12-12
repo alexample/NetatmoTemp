@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private EditText clientId, clientSecret, refreshToken, interval, report;
     private EditText anomaly, tolerance;
     private TextView compare;
-    private EditText fixedStation;
+    private EditText fixedStation, fixedCoords;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
     private EditText xTimes, camUrls;
     private TextView xText;
@@ -84,6 +84,9 @@ public class MainActivity extends Activity {
         fixedStation = field(root, "Seguir solo una estación: su ID (vacío = elegir automáticamente). "
                 + "Los ID salen en la lista de estaciones comprobadas, al final de esta pantalla",
                 p.getString("fixed_station", ""), false);
+        fixedCoords = field(root, "Ubicación de esa estación si está lejos de ti (lat, lon). En Google Maps mantén "
+                + "pulsado el sitio y copia las coordenadas, o pega aquí el enlace",
+                p.getString("fixed_coords", ""), false);
 
         report = field(root, "Parte con todos los datos (humedad, presión, lluvia, viento) cada X minutos (0 = desactivado)",
                 String.valueOf(p.getInt("report_min", 60)), false);
@@ -355,6 +358,7 @@ public class MainActivity extends Activity {
                 j.put("radius_m", p.getInt("radius_m", 1000));
                 j.put("tolerance_c", p.getFloat("tolerance_c", 3f));
                 j.put("fixed_station", p.getString("fixed_station", ""));
+                j.put("fixed_coords", p.getString("fixed_coords", ""));
                 j.put("report_min", p.getInt("report_min", 60));
                 j.put("as_conversation", p.getBoolean("as_conversation", true));
                 j.put("move_mode", p.getBoolean("move_mode", true));
@@ -393,6 +397,7 @@ public class MainActivity extends Activity {
                 if (j.has("radius_m")) e.putInt("radius_m", j.optInt("radius_m", 1000));
                 if (j.has("tolerance_c")) e.putFloat("tolerance_c", (float) j.optDouble("tolerance_c", 3));
                 if (j.has("fixed_station")) e.putString("fixed_station", j.optString("fixed_station", ""));
+                if (j.has("fixed_coords")) e.putString("fixed_coords", j.optString("fixed_coords", ""));
                 if (j.has("report_min")) e.putInt("report_min", j.optInt("report_min", 60));
                 if (j.has("as_conversation")) e.putBoolean("as_conversation", j.optBoolean("as_conversation", true));
                 if (j.has("move_mode")) e.putBoolean("move_mode", j.optBoolean("move_mode", true));
@@ -445,6 +450,7 @@ public class MainActivity extends Activity {
                 .putInt("radius_m", radius)
                 .putFloat("tolerance_c", tol)
                 .putString("fixed_station", fixedStation.getText().toString().trim().toLowerCase(java.util.Locale.ROOT))
+                .putString("fixed_coords", fixedCoords.getText().toString().trim())
                 .putInt("report_min", rep)
                 .putBoolean("as_conversation", asConversation.isChecked())
                 .putBoolean("move_mode", moveMode.isChecked())

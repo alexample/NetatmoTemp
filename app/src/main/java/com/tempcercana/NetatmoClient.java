@@ -214,12 +214,20 @@ public class NetatmoClient {
         // Sin el filtro de Netatmo y aceptando datos de hasta 24 h (se avisa si son antiguos).
         // Vale el ID de la estación o el de cualquiera de sus módulos.
         Station found = null;
-        if (known) found = findId(query(c, p.getFloat("fixed_lat", 0f), p.getFloat("fixed_lon", 0f), 0.01, false, 86400), id);
+        // Ubicación indicada a mano (para estaciones lejos de ti): se busca primero ahí.
+        double[] at = parseCoords(p.getString("fixed_coords", ""));
+        if (at != null) {
+            found = findId(query(c, at[0], at[1], 0.01, false, 86400), id);
+            if (found == null) found = findId(query(c, at[0], at[1], 0.05, false, 86400), id);
+        }
+        if (found == null && known) found = findId(query(c, p.getFloat("fixed_lat", 0f), p.getFloat("fixed_lon", 0f), 0.01, false, 86400), id);
         if (found == null) found = findId(query(c, lat, lon, 0.05, false, 86400), id);
         if (found == null) found = findId(query(c, lat, lon, 0.15, false, 86400), id);
         if (found == null) {
-            p.edit().putString("last_compare", "Estación fija " + id + ": no encontrada a unos 15 km de ti. "
-                    + "Comprueba el ID (vale el de la estación o el de un módulo) o que la estación sea pública.").apply();
+            p.edit().putString("last_compare", "Estación fija " + id + ": no encontrada "
+                    + (at != null ? "en la ubicación indicada ni " : "") + "a unos 15 km de ti. "
+                    + "Si está lejos, pon su ubicación en Ajustes. Comprueba también el ID "
+                    + "(vale el de la estación o el de un módulo) y que la estación sea pública.").apply();
             throw new Exception("Estación fija " + id + " no encontrada");
         }
         p.edit().putFloat("fixed_lat", (float) found.lat).putFloat("fixed_lon", (float) found.lon)
@@ -235,6 +243,17 @@ public class NetatmoClient {
                 found.street == null || found.street.isEmpty() ? "" : " · " + found.street, ageMin,
                 ageMin > 120 ? " (¡antiguo!)" : "")).apply();
         return found;
+    }
+
+    /** Saca "lat, lon" de un texto: números sueltos o un enlace de Google Maps (…@40.41,-3.70… o ?q=40.41,-3.70). */
+    static double[] parseCoords(String txt) {
+        if (txt == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(-?\\d{1,2}\\.\\d+)\\s*,\\s*(-?\\d{1,3}\\.\\d+)").matcher(txt);
+        if (!m.find()) return null;
+        double la = Double.parseDouble(m.group(1)), lo = Double.parseDouble(m.group(2));
+        if (Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
+        return new double[]{la, lo};
     }
 
     private static Station findId(List<Station> list, String id) {
