@@ -1813,7 +1813,7 @@ public class TempService extends Service {
                     getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
                             android.content.ClipData.newPlainText("Informe meteorológico", report));
                     xStatus((gifOk ? "GIF guardado" : "sin GIF")
-                            + "; texto, informe y GIF en Descargas/NetatmoTemp/; informe horario copiado al portapapeles");
+                            + "; texto, informe y GIF en Descargas/NetatmoTemp/; informe horario (tuit) copiado al portapapeles");
                 } catch (Exception e) {
                     xStatus("GIF y texto guardados; no se pudo copiar al portapapeles: " + e.getClass().getSimpleName());
                 }
@@ -1827,48 +1827,49 @@ public class TempService extends Service {
                 .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
     }
 
-    /** Informe completo para el portapapeles: resumen, datos actuales y previsión hora a hora (12 h). */
-    private String hourlyReport(String summary) {
+    /**
+     * Informe horario en formato tuit (máx. 280 caracteres de X): la frase de ahora y ayer, el estado
+     * actual y la previsión cada 2 h. Si no cabe, se quitan horas por el final y luego detalles.
+     */
+    private String hourlyReport(String tweet) {
         Locale l = new Locale("es", "ES");
         WeatherClient.Forecast fc = forecast;
-        StringBuilder b = new StringBuilder();
-        b.append("🌡️ Informe meteorológico · ")
-                .append(new java.text.SimpleDateFormat("dd/MM HH:mm", l).format(new Date())).append('\n');
-        b.append(summary).append("\n\n");
-        StringBuilder now = new StringBuilder();
+        // Primera frase del tuit: "Ahora tenemos X °C en …, N grados más/menos que ayer a esta hora."
+        int cut = tweet.indexOf(" En las próximas horas");
+        String first = cut > 0 ? tweet.substring(0, cut) : tweet.replace(" #tiempo", "");
+        String firstNoPlace = first.replaceFirst(" en [^,.]+", "");
+        List<String> nowParts = new ArrayList<>();
         if (fc != null && !WeatherClient.describe(fc.code).isEmpty())
-            now.append(WeatherClient.emoji(fc.code, fc.day)).append(' ').append(WeatherClient.describe(fc.code));
-        if (!Double.isNaN(lcdHumidity)) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "💧 %.0f %%", lcdHumidity));
+            nowParts.add(WeatherClient.emoji(fc.code, fc.day) + " " + WeatherClient.describe(fc.code));
+        if (!Double.isNaN(lcdHumidity)) nowParts.add(String.format(l, "💧%.0f%%", lcdHumidity));
         double wind = Double.isNaN(lcdWind) && fc != null ? fc.curWind : lcdWind;
-        if (!Double.isNaN(wind)) now.append(now.length() > 0 ? " · " : "")
-                .append(String.format(l, "💨 %.0f km/h %s", wind, lcdWindDir == null ? "" : lcdWindDir).trim());
-        if (!Double.isNaN(lcdPressure)) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "%.0f hPa", lcdPressure));
-        if (history != null) {
-            double r = history.rain24();
-            if (!Double.isNaN(r)) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "☔ %.1f mm en 24 h", r));
-            double[] dt = history.change(false);
-            if (!Double.isNaN(dt[0])) now.append(now.length() > 0 ? " · " : "").append(String.format(l, "%+.1f° en 1 h", dt[0]));
-        }
-        if (now.length() > 0) b.append("Ahora: ").append(now).append("\n\n");
-        if (fc != null && fc.temps != null && fc.temps.length > 1) {
-            b.append("Próximas horas:\n");
-            int n = Math.min(13, fc.temps.length);
-            double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
-            for (int i = 1; i < n; i++) {
+        if (!Double.isNaN(wind)) nowParts.add(String.format(l, "💨%.0f km/h", wind));
+        List<String> hours = new ArrayList<>();
+        if (fc != null && fc.temps != null) {
+            for (int i = 2; i < Math.min(13, fc.temps.length); i += 2) {
                 if (Double.isNaN(fc.temps[i])) continue;
-                mn = Math.min(mn, fc.temps[i]);
-                mx = Math.max(mx, fc.temps[i]);
                 int code = fc.codes == null ? -1 : fc.codes[i];
                 boolean day = fc.days == null || fc.days[i];
                 int prob = fc.probs == null ? 0 : fc.probs[i];
-                b.append(String.format(l, "%02d:00  %s %4.0f°", fc.hours[i], WeatherClient.emoji(code, day), fc.temps[i]));
-                if (prob >= 10) b.append(String.format(l, "  ☔ %d %%", prob));
-                b.append('\n');
+                hours.add(String.format(l, "%02dh %s%.0f°", fc.hours[i], WeatherClient.emoji(code, day), fc.temps[i])
+                        + (prob >= 30 ? String.format(l, " ☔%d%%", prob) : ""));
             }
-            if (mx >= mn) b.append(String.format(l, "Máx %.0f° · Mín %.0f°", mx, mn)).append('\n');
         }
-        b.append("#tiempo");
-        return b.toString();
+        // Intentos de más a menos completo hasta que quepa.
+        for (int withPlace = 1; withPlace >= 0; withPlace--) {
+            for (int np = nowParts.size(); np >= 0; np--) {
+                for (int nh = hours.size(); nh >= 0; nh--) {
+                    for (int tag = 1; tag >= 0; tag--) {
+                        StringBuilder b = new StringBuilder(withPlace == 1 ? first : firstNoPlace);
+                        if (np > 0) b.append('\n').append(String.join(" · ", nowParts.subList(0, np)));
+                        if (nh > 0) b.append("\nPróximas horas: ").append(String.join(" · ", hours.subList(0, nh)));
+                        if (tag == 1) b.append("\n#tiempo");
+                        if (xLength(b.toString()) <= 280) return b.toString();
+                    }
+                }
+            }
+        }
+        return tweet;
     }
 
     private static String signed(double v, int dec) {
