@@ -1363,8 +1363,15 @@ public class TempService extends Service {
     static final String DEFAULT_CAMS = "https://etraffic.dgt.es/camarasEtraffic/799.jpg\nhttps://etraffic.dgt.es/camarasEtraffic/796.jpg";
 
     /** Descarga las cámaras configuradas y las ajusta al ancho del banner (todas al mismo alto). */
-    private List<Bitmap> fetchCams(int width) {
-        List<Bitmap> out = new ArrayList<>();
+    /** Máximo de fotogramas que se toman de una imagen animada (a 70 ms: unos 4 s). */
+    private static final int MAX_ANIM_FRAMES = 60;
+
+    /**
+     * Descarga las imágenes configuradas (fotos o GIF animados) y las ajusta al ancho del banner,
+     * todas al mismo alto. De un GIF animado se toma un fotograma cada 70 ms (el ritmo del banner).
+     */
+    private List<List<Bitmap>> fetchCams(int width) {
+        List<List<Bitmap>> out = new ArrayList<>();
         String list = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("cam_urls", DEFAULT_CAMS);
         int th = 0;
         for (String u : list.split("[\\s,;]+")) {
@@ -1374,15 +1381,39 @@ public class TempService extends Service {
             try {
                 con = (HttpURLConnection) new URL(u + (u.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
                 con.setConnectTimeout(15000);
-                con.setReadTimeout(20000);
+                con.setReadTimeout(30000);
                 con.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NetatmoTemp");
                 if (con.getResponseCode() != 200) continue;
-                Bitmap b;
-                try (java.io.InputStream in = con.getInputStream()) { b = android.graphics.BitmapFactory.decodeStream(in); }
-                if (b == null) continue;
-                // Más definición: el GIF toma el ancho de la cámara (múltiplo del banner, hasta x3).
-                if (th == 0) th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
-                out.add(Bitmap.createScaledBitmap(b, width, th, true));
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = con.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && bos.size() < 20_000_000) bos.write(buf, 0, n);
+                }
+                byte[] data = bos.toByteArray();
+                List<Bitmap> frames = new ArrayList<>();
+                boolean gif = data.length > 6 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F';
+                @SuppressWarnings("deprecation")
+                android.graphics.Movie mv = gif ? android.graphics.Movie.decodeByteArray(data, 0, data.length) : null;
+                if (mv != null && mv.duration() > 0 && mv.width() > 0 && mv.height() > 0) {
+                    if (th == 0) th = Math.max(1, Math.round(width * (float) mv.height() / mv.width()));
+                    int n = Math.max(1, Math.min(MAX_ANIM_FRAMES, (mv.duration() + 69) / 70));
+                    for (int k = 0; k < n; k++) {
+                        Bitmap f = Bitmap.createBitmap(width, th, Bitmap.Config.RGB_565); // la mitad de memoria
+                        Canvas cv = new Canvas(f);
+                        cv.drawColor(0xFF000000);
+                        cv.scale(width / (float) mv.width(), th / (float) mv.height());
+                        mv.setTime((k * 70) % mv.duration());
+                        mv.draw(cv, 0, 0);
+                        frames.add(f);
+                    }
+                } else {
+                    Bitmap b = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                    if (b == null) continue;
+                    if (th == 0) th = Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth()));
+                    frames.add(Bitmap.createScaledBitmap(b, width, th, true));
+                }
+                out.add(frames);
             } catch (Exception ignored) {
             } finally {
                 if (con != null) con.disconnect();
@@ -1467,19 +1498,24 @@ public class TempService extends Service {
             }
             final int W = 600;
             Bitmap banner = ModernBanner.render(d, W);
-            List<Bitmap> cams = fetchCams(W);
-            lastBannerStill = cams.isEmpty() ? banner : stack(cams.get(0), banner);
+            List<List<Bitmap>> cams = fetchCams(W);
+            lastBannerStill = cams.isEmpty() ? banner : stack(cams.get(0).get(0), banner);
             byte[] gif;
             if (cams.isEmpty()) {
                 List<Bitmap> one = new ArrayList<>();
                 one.add(banner);
                 gif = GifWriter.encode(one, 100);
             } else {
-                // Cada cámara ~3 s fija y transición de ~1,5 s; el GIF dura una vuelta completa.
-                int hold = 43, speed = 28, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0;
+                // Foto: ~3 s fija; GIF animado: lo que dure (hasta ~4 s). Transición de ~1,5 s.
+                int speed = 28, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0, total = 0;
+                int[] holds = new int[cams.size()];
+                for (int i = 0; i < cams.size(); i++) {
+                    holds[i] = Math.max(43, cams.get(i).size());
+                    total += holds[i] + trans;
+                }
                 List<Bitmap> frames = new ArrayList<>();
-                for (int i = 0; i < cams.size() * (hold + trans); i++) frames.add(banner);
-                gif = GifWriter.encodeWithTops(frames, 7, cams, hold, speed);
+                for (int i = 0; i < total; i++) frames.add(banner);
+                gif = GifWriter.encodeAnimatedTops(frames, 7, cams, holds, speed);
             }
             lastGifBytes = gif;
             Uri uri = GifWriter.save(this, gif, fileName);
