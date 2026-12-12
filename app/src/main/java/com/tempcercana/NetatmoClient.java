@@ -35,6 +35,8 @@ public class NetatmoClient {
         public int altitude = Integer.MIN_VALUE;
         public String country = "";
         public String id = "";
+        /** ID de los módulos de la estación (separados por espacios). */
+        public String modules = "";
         public float distanceM;
         public String city;
         public String street;
@@ -207,17 +209,17 @@ public class NetatmoClient {
      */
     private static Station selectFixed(Context c, double lat, double lon, String id) throws Exception {
         android.content.SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        id = id.trim().toLowerCase(Locale.ROOT);
         boolean known = p.contains("fixed_lat") && id.equals(p.getString("fixed_for", ""));
-        double cLat = known ? p.getFloat("fixed_lat", 0f) : lat, cLon = known ? p.getFloat("fixed_lon", 0f) : lon;
+        // Sin el filtro de Netatmo y aceptando datos de hasta 24 h (se avisa si son antiguos).
+        // Vale el ID de la estación o el de cualquiera de sus módulos.
         Station found = null;
-        for (Station st : query(c, cLat, cLon, known ? 0.01 : 0.03)) if (id.equalsIgnoreCase(st.id)) { found = st; break; }
-        if (found == null && known) {
-            // Quizá la estación se ha movido: buscar también alrededor de ti.
-            for (Station st : query(c, lat, lon, 0.03)) if (id.equalsIgnoreCase(st.id)) { found = st; break; }
-        }
+        if (known) found = findId(query(c, p.getFloat("fixed_lat", 0f), p.getFloat("fixed_lon", 0f), 0.01, false, 86400), id);
+        if (found == null) found = findId(query(c, lat, lon, 0.05, false, 86400), id);
+        if (found == null) found = findId(query(c, lat, lon, 0.15, false, 86400), id);
         if (found == null) {
-            p.edit().putString("last_compare", "Estación fija " + id + ": no encontrada. Puede que no tenga datos "
-                    + "de las últimas 2 horas o que esté lejos de ti (se busca a unos 3 km de tu posición).").apply();
+            p.edit().putString("last_compare", "Estación fija " + id + ": no encontrada a unos 15 km de ti. "
+                    + "Comprueba el ID (vale el de la estación o el de un módulo) o que la estación sea pública.").apply();
             throw new Exception("Estación fija " + id + " no encontrada");
         }
         p.edit().putFloat("fixed_lat", (float) found.lat).putFloat("fixed_lon", (float) found.lon)
@@ -226,11 +228,19 @@ public class NetatmoClient {
         Location.distanceBetween(lat, lon, found.lat, found.lon, d);
         found.distanceM = d[0];
         found.neighbours = 1;
+        long ageMin = (System.currentTimeMillis() / 1000 - found.timestamp) / 60;
         p.edit().putString("last_compare", String.format(Locale.getDefault(),
-                "Comprobado a las %tR · estación fija\n%5.0f m   %5.1f °C  ← ELEGIDA\nID %s%s",
+                "Comprobado a las %tR · estación fija\n%5.0f m   %5.1f °C  ← ELEGIDA\nID %s%s\nDato de hace %d min%s",
                 new java.util.Date(), found.distanceM, found.temp, found.id,
-                found.street == null || found.street.isEmpty() ? "" : " · " + found.street)).apply();
+                found.street == null || found.street.isEmpty() ? "" : " · " + found.street, ageMin,
+                ageMin > 120 ? " (¡antiguo!)" : "")).apply();
         return found;
+    }
+
+    private static Station findId(List<Station> list, String id) {
+        for (Station st : list)
+            if (id.equalsIgnoreCase(st.id) || (" " + st.modules).contains(" " + id + " ")) return st;
+        return null;
     }
 
     /** Guarda la comparación para verla en Ajustes: estaciones cercanas, elegida y descartadas. */
@@ -266,10 +276,14 @@ public class NetatmoClient {
 
     /** Todas las estaciones con temperatura reciente de la zona, con sus datos. */
     private static List<Station> query(Context c, double lat, double lon, double d) throws Exception {
+        return query(c, lat, lon, d, true, MAX_AGE_S);
+    }
+
+    private static List<Station> query(Context c, double lat, double lon, double d, boolean filter, long maxAge) throws Exception {
         String url = PUBLIC_URL
                 + "?lat_ne=" + fmt(lat + d) + "&lon_ne=" + fmt(lon + d)
                 + "&lat_sw=" + fmt(lat - d) + "&lon_sw=" + fmt(lon - d)
-                + "&required_data=temperature&filter=true";
+                + "&required_data=temperature&filter=" + filter;
         String resp = fetch(c, url);
         List<Station> out = new ArrayList<>();
 
@@ -308,7 +322,7 @@ public class NetatmoClient {
                 while (tsKeys.hasNext()) {
                     try { ts = Math.max(ts, Long.parseLong(tsKeys.next())); } catch (NumberFormatException ignored) {}
                 }
-                if (ts == 0 || now - ts > MAX_AGE_S) continue;
+                if (ts == 0 || now - ts > maxAge) continue;
                 JSONArray vals = res.optJSONArray(String.valueOf(ts));
                 if (vals == null || vals.length() <= idx || vals.isNull(idx)) continue;
 
@@ -322,6 +336,9 @@ public class NetatmoClient {
                 if (place.has("altitude")) s.altitude = place.optInt("altitude");
                 s.country = place.optString("country", "");
                 s.id = st.optString("_id", "");
+                StringBuilder mods = new StringBuilder();
+                for (Iterator<String> mk = measures.keys(); mk.hasNext(); ) mods.append(mk.next().toLowerCase(Locale.ROOT)).append(' ');
+                s.modules = mods.toString();
                 s.lat = sLat;
                 s.lon = sLon;
                 s.timestamp = ts;
