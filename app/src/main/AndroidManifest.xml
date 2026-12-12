@@ -49,11 +49,17 @@
 
         <activity
             android:name=".ShareXActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <!-- Para MacroDroid y similares: copia el informe y abre X con el GIF programado. -->
+            <intent-filter>
+                <action android:name="com.tempcercana.PUBLICAR_X" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".TempService"
