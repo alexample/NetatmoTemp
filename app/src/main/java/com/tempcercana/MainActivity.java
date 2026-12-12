@@ -245,6 +245,25 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
+        Button applyX = new Button(this);
+        applyX.setText("Aplicar configuración (guardar y reprogramar horas)");
+        applyX.setOnClickListener(v -> {
+            save();
+            try {
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_APPLY));
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                refreshXStatus();
+                String nx = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_next", "");
+                boolean on = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("x_enabled", false);
+                Toast.makeText(this, !on ? "Guardado. Ficheros programados desactivados"
+                        : nx.isEmpty() ? "Guardado, pero no hay ninguna hora válida"
+                        : "Guardado. Próxima: " + nx, Toast.LENGTH_LONG).show();
+            }, 1500);
+        });
+        root.addView(applyX);
         root.addView(testX);
 
         retroLcd = new CheckBox(this);
@@ -507,14 +526,7 @@ public class MainActivity extends Activity {
             refreshToken.setText(cur);
             shownRefresh = cur;
         }
-        if (xText != null) {
-            String t = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_text", "");
-            String st = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_status", "");
-            String nx = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("x_next", "");
-            if (!nx.isEmpty()) st = (st.isEmpty() ? "" : st + "\n") + "Próxima hora programada: " + nx;
-            xText.setText((st.isEmpty() ? "" : "Último GIF programado: " + st + "\n")
-                    + (t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t));
-        }
+        refreshXStatus();
         if (compare != null) {
             SharedPreferences pp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
             String err = pp.getString("last_error", "");
@@ -530,6 +542,19 @@ public class MainActivity extends Activity {
                 startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_RESUME));
             } catch (Exception ignored) {}
         }
+    }
+
+    private void refreshXStatus() {
+        if (xText == null) return;
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        String t = p.getString("x_text", ""), st = p.getString("x_status", ""), nx = p.getString("x_next", "");
+        boolean on = p.getBoolean("x_enabled", false);
+        StringBuilder b = new StringBuilder();
+        b.append("Ficheros programados: ").append(on ? "ACTIVADO" : "desactivado (marca la casilla y pulsa Aplicar)");
+        if (on) b.append("\nPróxima hora programada: ").append(nx.isEmpty() ? "ninguna (revisa las horas)" : nx);
+        if (!st.isEmpty()) b.append("\nÚltimo GIF programado: ").append(st);
+        b.append("\n").append(t.isEmpty() ? "Último texto para X: aún no hay ninguno." : "Último texto para X:\n" + t);
+        xText.setText(b.toString());
     }
 
     private void startTempService() {

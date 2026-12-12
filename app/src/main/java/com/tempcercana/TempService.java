@@ -269,6 +269,11 @@ public class TempService extends Service {
         if (running && ACTION_REPOST.equals(action)) {
             return START_STICKY; // notificación descartada: goForeground() ya la ha vuelto a poner
         }
+        if (ACTION_APPLY.equals(action)) {
+            // Botón "Aplicar configuración": reprogramar las horas sin reiniciar nada más.
+            scheduleX();
+            if (running) return START_STICKY;
+        }
         if (ACTION_X_SOON.equals(action)) {
             // Prueba real: la misma alarma que a la hora programada, dentro de 1 minuto.
             long at = System.currentTimeMillis() + 60_000L;
@@ -995,6 +1000,7 @@ public class TempService extends Service {
     static final String WATCH_CHANNEL = "watch";
     static final String ACTION_WATCH = "com.tempcercana.WATCH";
     static final String ACTION_X_SOON = "com.tempcercana.XSOON";
+    static final String ACTION_APPLY = "com.tempcercana.APPLY";
     static final String X_FILE = "programado.gif";
     static final String X_TEXT_FILE = "programado.txt";
     private volatile byte[] lastGifBytes;
@@ -1550,7 +1556,7 @@ public class TempService extends Service {
         AlarmManager am = getSystemService(AlarmManager.class);
         am.cancel(xAlarmIntent());
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
-        if (!p.getBoolean("x_enabled", false)) return;
+        if (!p.getBoolean("x_enabled", false)) { p.edit().remove("x_next").apply(); return; }
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
         for (String part : p.getString("x_times", "09:00, 14:00, 21:00").split("[,;\\s]+")) {
             String[] hm = part.trim().split("[:.h]");
@@ -1566,7 +1572,7 @@ public class TempService extends Service {
                 next = Math.min(next, cal.getTimeInMillis());
             } catch (Exception ignored) {}
         }
-        if (next == Long.MAX_VALUE) return;
+        if (next == Long.MAX_VALUE) { p.edit().remove("x_next").apply(); return; }
         p.edit().putString("x_next", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 .format(new Date(next))).apply();
         try {
