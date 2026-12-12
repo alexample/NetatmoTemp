@@ -64,6 +64,17 @@ final class Gen {
             GifWriter.saveDownload(c, txt.getBytes("UTF-8"), TXT, "text/plain");
             p.edit().putString("last_text", txt).putString("last_uri", u1 == null ? "" : u1.toString())
                     .putLong("last_ok", System.currentTimeMillis()).apply();
+            // El texto también al portapapeles (escribir en él está permitido en segundo plano).
+            final Context app = c.getApplicationContext();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                try {
+                    app.getSystemService(android.content.ClipboardManager.class)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Gasolina", txt));
+                    AppLog.add(app, "Texto copiado al portapapeles");
+                } catch (Exception e) {
+                    AppLog.add(app, "No se pudo copiar al portapapeles: " + e.getClass().getSimpleName());
+                }
+            });
             String sum = "GIF y texto guardados en Descargas/NetatmoTemp (" + g95.size() + " de gasolina, " + goa.size() + " de gasóleo)";
             AppLog.add(c, sum);
             return sum;
