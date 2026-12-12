@@ -30,7 +30,9 @@ jobs:
           cp trafico/build/outputs/apk/release/trafico-release.apk TraficoCerca.apk
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # la cuota de artefactos se llena; lo que cuenta es la release
         with:
+          retention-days: 1
           name: NetatmoTemp-apk
           path: |
             NetatmoTemp.apk
