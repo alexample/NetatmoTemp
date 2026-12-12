@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
 
     private EditText clientId, clientSecret, refreshToken, interval, report;
     private EditText anomaly, tolerance;
-    private TextView compare;
+    private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
     private EditText xTimes, camUrls;
@@ -333,6 +333,34 @@ public class MainActivity extends Activity {
         compare.setTextIsSelectable(true);
         root.addView(compare);
 
+        TextView logTitle = new TextView(this);
+        logTitle.setPadding(0, pad, 0, 0);
+        logTitle.setText(Html.fromHtml("<b>Registro (lo más reciente arriba)</b>", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(logTitle);
+        LinearLayout logBtns = new LinearLayout(this);
+        Button logRefresh = new Button(this);
+        logRefresh.setText("Actualizar");
+        logRefresh.setOnClickListener(v -> refreshLog());
+        Button logCopy = new Button(this);
+        logCopy.setText("Copiar");
+        logCopy.setOnClickListener(v -> {
+            getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
+                    android.content.ClipData.newPlainText("Registro", AppLog.text(this)));
+            Toast.makeText(this, "Registro copiado", Toast.LENGTH_SHORT).show();
+        });
+        Button logClear = new Button(this);
+        logClear.setText("Borrar");
+        logClear.setOnClickListener(v -> { AppLog.clear(this); refreshLog(); });
+        logBtns.addView(logRefresh);
+        logBtns.addView(logCopy);
+        logBtns.addView(logClear);
+        root.addView(logBtns);
+        logView = new TextView(this);
+        logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setTextSize(11);
+        logView.setTextIsSelectable(true);
+        root.addView(logView);
+
         TextView ver = new TextView(this);
         ver.setPadding(0, pad, 0, 0);
         try {
@@ -527,6 +555,8 @@ public class MainActivity extends Activity {
             shownRefresh = cur;
         }
         refreshXStatus();
+        logHandler.removeCallbacks(logTick);
+        logHandler.post(logTick); // registro y estado al día mientras se ve la pantalla
         if (compare != null) {
             SharedPreferences pp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
             String err = pp.getString("last_error", "");
@@ -542,6 +572,25 @@ public class MainActivity extends Activity {
                 startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_RESUME));
             } catch (Exception ignored) {}
         }
+    }
+
+    private final android.os.Handler logHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable logTick = new Runnable() {
+        @Override public void run() {
+            refreshLog();
+            refreshXStatus();
+            logHandler.postDelayed(this, 3000);
+        }
+    };
+
+    private void refreshLog() {
+        if (logView != null) logView.setText(AppLog.text(this));
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        logHandler.removeCallbacks(logTick);
     }
 
     private void refreshXStatus() {

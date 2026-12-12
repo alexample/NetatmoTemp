@@ -249,6 +249,8 @@ public class TempService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
+        if (!ACTION_TICK.equals(action) && !ACTION_RESUME.equals(action))
+            AppLog.add(this, "Servicio: orden " + (action == null ? "INICIAR" : action.replace("com.tempcercana.", "")));
         if (!getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("enabled", false)) {
             // El usuario lo detuvo: no revivir. Si lo ha lanzado la alarma, Android exige pasar
             // un instante a primer plano antes de pararse.
@@ -571,6 +573,7 @@ public class TempService extends Service {
             publishShortcut(lastTempText);
             refreshForecast(loc); // antes de mostrar, para que el icono y la gráfica salgan ya
             show(lastTempText, title, text);
+            AppLog.add(this, "Dato Netatmo: " + title + " · " + place);
             goodTitle = title;
             goodText = text;
             watchStatus = "";
@@ -601,6 +604,7 @@ public class TempService extends Service {
                     break;
                 }
             }
+            AppLog.add(this, "ERROR actualización: " + detail);
             getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                     .putString("last_error", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()) + " · " + detail)
                     .putInt("error_count", getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getInt("error_count", 0) + 1)
@@ -1533,7 +1537,8 @@ public class TempService extends Service {
                 startActivity(Intent.createChooser(send, "Compartir GIF").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
             return uri;
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            AppLog.add(this, "ERROR GIF (" + fileName + "): " + e.getClass().getSimpleName() + ": " + e.getMessage());
             getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                     .putString("last_error", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date())
                             + " · GIF: " + e.getClass().getSimpleName() + ": " + e.getMessage()).apply();
@@ -1556,7 +1561,7 @@ public class TempService extends Service {
         AlarmManager am = getSystemService(AlarmManager.class);
         am.cancel(xAlarmIntent());
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
-        if (!p.getBoolean("x_enabled", false)) { p.edit().remove("x_next").apply(); return; }
+        if (!p.getBoolean("x_enabled", false)) { p.edit().remove("x_next").apply(); AppLog.add(this, "Horas programadas: desactivadas"); return; }
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
         for (String part : p.getString("x_times", "09:00, 14:00, 21:00").split("[,;\\s]+")) {
             String[] hm = part.trim().split("[:.h]");
@@ -1572,9 +1577,10 @@ public class TempService extends Service {
                 next = Math.min(next, cal.getTimeInMillis());
             } catch (Exception ignored) {}
         }
-        if (next == Long.MAX_VALUE) { p.edit().remove("x_next").apply(); return; }
+        if (next == Long.MAX_VALUE) { p.edit().remove("x_next").apply(); AppLog.add(this, "Horas programadas: ninguna hora válida en \"" + p.getString("x_times", "") + "\""); return; }
         p.edit().putString("x_next", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 .format(new Date(next))).apply();
+        AppLog.add(this, "Horas programadas: próxima " + p.getString("x_next", ""));
         try {
             boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
             if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, xAlarmIntent());
@@ -1725,6 +1731,7 @@ public class TempService extends Service {
     }
 
     private void xStatus(String msg) {
+        AppLog.add(this, "Programado: " + msg);
         getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit().putString("x_status",
                 DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date()) + " · " + msg).apply();
     }
