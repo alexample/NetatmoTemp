@@ -162,6 +162,10 @@ final class Gen {
                 for (int i = 0; i < total; i++) frames.add(i < half ? pTimes : pInc);
                 gif = GifWriter.encodeAnimatedTops(frames, 7, tops, holds, speed);
             }
+            // Copia propia para verla en la pantalla de la app.
+            try (java.io.FileOutputStream os = new java.io.FileOutputStream(new java.io.File(c.getFilesDir(), "ultimo.gif"))) {
+                os.write(gif);
+            } catch (Exception ignored) {}
             Uri u = GifWriter.save(c, gif, GIF);
             GifWriter.saveDownload(c, gif, GIF, "image/gif");
 

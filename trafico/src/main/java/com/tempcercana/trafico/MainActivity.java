@@ -27,6 +27,8 @@ public class MainActivity extends Activity {
     private EditText key, ref, tag, dests, cams, shots, every, incKm, times, mapCenter, mapZoom;
     private CheckBox enabled;
     private TextView status, log;
+    private android.widget.ImageView preview;
+    private long shownOk = -1;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -51,6 +53,14 @@ public class MainActivity extends Activity {
                 + "incidencias cercanas. Se guarda en Descargas/NetatmoTemp/" + Gen.GIF + " y el texto en " + Gen.TXT
                 + " (también al portapapeles).", Html.FROM_HTML_MODE_COMPACT));
         root.addView(intro);
+
+        // Vista del último GIF generado (animado en Android 9 o superior).
+        preview = new android.widget.ImageView(this);
+        preview.setAdjustViewBounds(true);
+        preview.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        preview.setPadding(0, pad / 2, 0, pad / 2);
+        preview.setOnClickListener(v -> { shownOk = -1; showPreview(); });
+        root.addView(preview, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         key = field(root, "Clave de TomTom (gratis en my.tomtom.com)", p.getString("tomtom_key", ""));
         Button getKey = new Button(this);
@@ -205,6 +215,29 @@ public class MainActivity extends Activity {
         e.apply();
     }
 
+    /** Muestra el último GIF (solo lo vuelve a cargar si hay uno nuevo). */
+    private void showPreview() {
+        long ok = Gen.prefs(this).getLong("last_ok", 0);
+        if (ok == shownOk) return;
+        java.io.File f = new java.io.File(getFilesDir(), "ultimo.gif");
+        if (!f.exists()) { preview.setImageDrawable(null); shownOk = ok; return; }
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(
+                        android.graphics.ImageDecoder.createSource(f));
+                preview.setImageDrawable(d);
+                if (d instanceof android.graphics.drawable.AnimatedImageDrawable)
+                    ((android.graphics.drawable.AnimatedImageDrawable) d).start();
+            } else {
+                preview.setImageBitmap(android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath()));
+            }
+            shownOk = ok;
+        } catch (Exception e) {
+            AppLog.add(this, "No se pudo mostrar el GIF: " + e.getMessage());
+            shownOk = ok;
+        }
+    }
+
     private void refresh() {
         SharedPreferences p = Gen.prefs(this);
         StringBuilder b = new StringBuilder();
@@ -217,6 +250,7 @@ public class MainActivity extends Activity {
         String t = p.getString("last_text", "");
         if (!t.isEmpty()) b.append("\n\nÚltimo texto:\n").append(t);
         status.setText(b.toString());
+        showPreview();
         log.setText(AppLog.text(this));
     }
 
