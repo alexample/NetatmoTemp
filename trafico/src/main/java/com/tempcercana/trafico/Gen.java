@@ -23,9 +23,37 @@ final class Gen {
             + "Ayuntamiento | Plaza de España 1, Alcorcón\n"
             + "Universidad Rey Juan Carlos | Universidad Rey Juan Carlos, Avenida de Atenas, Alcorcón\n"
             + "C.C. Tres Aguas | Centro Comercial Tres Aguas, Alcorcón\n"
-            + "X-Madrid | X-Madrid, Alcorcón";
+            + "X-Madrid | X-Madrid, Alcorcón\n"
+            + EXTRA_DESTS;
+    /** Añadidos después: se suman también a una lista ya guardada. */
+    static final String EXTRA_DESTS =
+            "Madrid (Sol) | Puerta del Sol, Madrid\n"
+            + "Carabanchel | Carabanchel, Madrid\n"
+            + "Pozuelo de Alarcón | Pozuelo de Alarcón\n"
+            + "Majadahonda | Majadahonda\n"
+            + "Getafe | Getafe\n"
+            + "Navalcarnero | Navalcarnero";
     /** Centro del mapa: A-5 hacia el km 12 (aprox.). Se puede cambiar en Ajustes. */
-    static final String DEFAULT_MAP_CENTER = "40.3610, -3.8090";
+    static final String DEFAULT_MAP_CENTER = "X-Madrid, Alcorcón";
+    static final String OLD_MAP_CENTER = "40.3610, -3.8090";
+
+    /** Ajustes guardados con valores de versiones anteriores: se ponen al día una vez. */
+    static void migrate(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("migr_v2", false)) return;
+        SharedPreferences.Editor e = p.edit();
+        if (OLD_MAP_CENTER.equals(p.getString("map_center", OLD_MAP_CENTER))) e.putString("map_center", DEFAULT_MAP_CENTER);
+        if (p.getInt("map_zoom", 13) == 13) e.putInt("map_zoom", 14); // más cerca, sobre X-Madrid
+        if (p.contains("dests")) {
+            StringBuilder d = new StringBuilder(p.getString("dests", "").trim());
+            for (String line : EXTRA_DESTS.split("\n")) {
+                String name = line.substring(0, line.indexOf('|')).trim();
+                if (!d.toString().toLowerCase(Locale.ROOT).contains(name.toLowerCase(Locale.ROOT))) d.append('\n').append(line);
+            }
+            e.putString("dests", d.toString());
+        }
+        e.putBoolean("migr_v2", true).apply();
+    }
     static final String GIF = "trafico.gif", TXT = "trafico.txt";
     private static final Object LOCK = new Object();
     private static final int W = 600, TOP_H = 338;
@@ -36,6 +64,7 @@ final class Gen {
 
     static String run(Context c) throws Exception {
         synchronized (LOCK) {
+            migrate(c);
             SharedPreferences p = prefs(c);
             AppLog.add(c, "Generando…");
             String key = p.getString("tomtom_key", "").trim();
@@ -92,7 +121,7 @@ final class Gen {
                 }
                 try {
                     double[] mc = Traffic.locate(c, p.getString("map_center", DEFAULT_MAP_CENTER), key, at[0], at[1]);
-                    int zoom = Math.max(10, Math.min(16, p.getInt("map_zoom", 13)));
+                    int zoom = Math.max(10, Math.min(16, p.getInt("map_zoom", 14)));
                     map = TrafficGif.label(Traffic.map(key, mc[0], mc[1], zoom, W, TOP_H), "🗺️ Tráfico ahora");
                 } catch (Exception e) {
                     AppLog.add(c, "Mapa: " + e.getMessage());
@@ -101,7 +130,10 @@ final class Gen {
 
             // 3) GIF.
             String tag = p.getString("tag", DEFAULT_TAG).trim();
-            Bitmap panel = TrafficGif.panel(tag, dests, inc, note, W);
+            // Abajo se alternan los tiempos de viaje y las incidencias (~6 s cada página).
+            int ph = TrafficGif.height(dests.size(), inc.size(), W);
+            Bitmap pTimes = TrafficGif.times(tag, dests, note, W, ph);
+            Bitmap pInc = TrafficGif.incidents(tag, inc, note, W, ph);
             List<List<Bitmap>> tops = new ArrayList<>();
             for (List<Bitmap> fr : cams) {
                 if (fr.isEmpty()) continue;
@@ -113,18 +145,21 @@ final class Gen {
             if (map != null) tops.add(java.util.Collections.singletonList(map));
             byte[] gif;
             if (tops.isEmpty()) {
-                List<Bitmap> one = new ArrayList<>();
-                one.add(panel);
-                gif = GifWriter.encode(one, 100);
+                List<Bitmap> two = new ArrayList<>();
+                two.add(pTimes);
+                two.add(pInc);
+                gif = GifWriter.encode(two, 600);
             } else {
-                int speed = 28, trans = tops.size() > 1 ? (W + speed - 1) / speed : 0, total = 0;
+                int speed = 28, trans = tops.size() > 1 ? (W + speed - 1) / speed : 0, cycle = 0;
                 int[] holds = new int[tops.size()];
                 for (int i = 0; i < tops.size(); i++) {
                     holds[i] = Math.max(43, tops.get(i).size()) + (tops.get(i).size() == 1 ? 14 : 0);
-                    total += holds[i] + trans;
+                    cycle += holds[i] + trans;
                 }
+                // Vueltas completas de arriba que cubran las dos páginas de abajo (se repite sin saltos).
+                int block = 86, total = cycle * (int) Math.ceil(2.0 * block / cycle), half = total / 2;
                 List<Bitmap> frames = new ArrayList<>();
-                for (int i = 0; i < total; i++) frames.add(panel);
+                for (int i = 0; i < total; i++) frames.add(i < half ? pTimes : pInc);
                 gif = GifWriter.encodeAnimatedTops(frames, 7, tops, holds, speed);
             }
             Uri u = GifWriter.save(c, gif, GIF);

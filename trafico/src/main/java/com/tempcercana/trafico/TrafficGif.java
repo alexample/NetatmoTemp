@@ -18,71 +18,96 @@ final class TrafficGif {
     static final int BG = 0xFF0E1116, FG = 0xFFF2F4F7, SUB = 0xFF8B93A1, DIM = 0xFF5D6573, ROW = 0xFF161B22,
             ACCENT = 0xFFFFB04A, GOOD = 0xFF3DDC84, WARN = 0xFFFFB04A, BAD = 0xFFFF5C5C;
 
-    static Bitmap panel(String where, List<Traffic.Dest> dests, List<Traffic.Incident> inc, String note, int w) {
+    /** Alto común de las dos páginas de abajo (tiempos e incidencias), para que no salte al alternar. */
+    static int height(int nDests, int nInc, int w) {
         float u = w / 600f;
-        int nd = dests.size(), ni = Math.min(3, inc.size());
-        float rowH = 40 * u, incH = 36 * u;
-        float hdr = 70 * u;
-        float incTop = hdr + Math.max(1, nd) * rowH + 18 * u;
-        int h = Math.round(incTop + 26 * u + Math.max(1, ni) * incH + 30 * u);
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        float rowH = (nDests > 8 ? 34 : 40) * u;
+        float times = 70 * u + Math.max(1, nDests) * rowH + 34 * u;
+        float incs = 70 * u + Math.max(1, Math.min(6, nInc)) * 40 * u + 34 * u;
+        return Math.round(Math.max(times, incs));
+    }
+
+    private static Canvas header(Bitmap b, String where, String title, float u) {
         Canvas c = new Canvas(b);
         c.drawColor(BG);
         Locale l = new Locale("es", "ES");
-        Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
-        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-        Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
         float pad = 24 * u;
-
-        Paint cap = text(med, 13 * u, SUB);
+        int w = b.getWidth();
+        Paint cap = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 13 * u, SUB);
         cap.setLetterSpacing(0.12f);
         c.drawText(ellipsize(("Tráfico · " + where).toUpperCase(l), cap, w - 2 * pad - 110 * u), pad, 28 * u, cap);
-        Paint capR = text(med, 13 * u, SUB);
+        Paint capR = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 13 * u, SUB);
         capR.setTextAlign(Paint.Align.RIGHT);
         c.drawText(new SimpleDateFormat("dd/MM HH:mm", l).format(new Date()), w - pad, 28 * u, capR);
-        c.drawText("🚦 Tiempo de viaje", pad, 58 * u, text(med, 24 * u, FG));
+        c.drawText(title, pad, 58 * u, text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 24 * u, FG));
+        return c;
+    }
 
-        Paint name = text(reg, 17 * u, FG);
-        Paint mins = text(light, 24 * u, FG);
+    private static void footer(Canvas c, String note, int w, int h, float u) {
+        Paint foot = text(Typeface.create("sans-serif", Typeface.NORMAL), 11 * u, DIM);
+        c.drawText(ellipsize(note, foot, w - 48 * u), 24 * u, h - 12 * u, foot);
+    }
+
+    /** Página de tiempos de viaje. */
+    static Bitmap times(String where, List<Traffic.Dest> dests, String note, int w, int h) {
+        float u = w / 600f;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = header(b, where, "🚦 Tiempo de viaje", u);
+        Locale l = new Locale("es", "ES");
+        float pad = 24 * u, hdr = 70 * u;
+        int nd = dests.size();
+        float rowH = (nd > 8 ? 34 : 40) * u, k = rowH / (40 * u);
+        Paint name = text(Typeface.create("sans-serif", Typeface.NORMAL), 17 * u * Math.min(1, k + 0.05f), FG);
+        Paint mins = text(Typeface.create("sans-serif-light", Typeface.NORMAL), 24 * u * k, FG);
         mins.setTextAlign(Paint.Align.RIGHT);
-        Paint badge = text(med, 13 * u, GOOD);
+        Paint badge = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 13 * u, GOOD);
         badge.setTextAlign(Paint.Align.RIGHT);
         Paint bgRow = new Paint(Paint.ANTI_ALIAS_FLAG);
         bgRow.setColor(ROW);
-        if (nd == 0) c.drawText("Añade destinos en Ajustes", pad, hdr + 26 * u, text(reg, 16 * u, SUB));
+        if (nd == 0) c.drawText("Añade destinos en Ajustes", pad, hdr + 26 * u, text(Typeface.create("sans-serif", Typeface.NORMAL), 16 * u, SUB));
         for (int i = 0; i < nd; i++) {
             Traffic.Dest d = dests.get(i);
-            float y = hdr + i * rowH;
+            float y = hdr + i * rowH, base = y + rowH * 0.65f;
             if (i % 2 == 0) c.drawRoundRect(new RectF(pad - 8 * u, y + 2 * u, w - pad + 8 * u, y + rowH - 2 * u), 8 * u, 8 * u, bgRow);
-            c.drawText(ellipsize(d.name, name, w - 2 * pad - 210 * u), pad, y + 26 * u, name);
+            c.drawText(ellipsize(d.name, name, w - 2 * pad - 200 * u), pad, base, name);
             if (d.liveMin < 0) {
                 badge.setColor(DIM);
-                c.drawText(d.error.isEmpty() ? "sin dato" : "sin dato", w - pad, y + 26 * u, badge);
+                c.drawText("sin dato", w - pad, base, badge);
                 continue;
             }
             int col = d.delayMin >= 5 ? BAD : d.delayMin >= 2 ? WARN : GOOD;
             String bs = d.delayMin >= 1 ? String.format(l, "+%d min", d.delayMin) : "normal";
             badge.setColor(col);
             float bw = badge.measureText(bs);
-            c.drawText(bs, w - pad, y + 26 * u, badge);
+            c.drawText(bs, w - pad, base, badge);
             mins.setColor(d.delayMin >= 5 ? BAD : FG);
-            c.drawText(d.liveMin + " min", w - pad - bw - 14 * u, y + 29 * u, mins);
+            c.drawText(d.liveMin + " min", w - pad - bw - 14 * u, base + 2 * u, mins);
         }
+        footer(c, note, w, h, u);
+        return b;
+    }
 
-        c.drawText("Incidencias cercanas", pad, incTop + 4 * u, text(med, 17 * u, FG));
-        Paint iw = text(med, 15 * u, FG), id = text(reg, 12 * u, SUB);
-        if (ni == 0) c.drawText("Sin incidencias en la zona ✅", pad, incTop + 34 * u, text(reg, 15 * u, GOOD));
+    /** Página de incidencias cercanas (hasta 6). */
+    static Bitmap incidents(String where, List<Traffic.Incident> inc, String note, int w, int h) {
+        float u = w / 600f;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = header(b, where, "⚠️ Incidencias cercanas", u);
+        Locale l = new Locale("es", "ES");
+        float pad = 24 * u, hdr = 70 * u, incH = 40 * u;
+        int ni = Math.min(6, inc.size());
+        Paint iw = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 16 * u, FG);
+        Paint id = text(Typeface.create("sans-serif", Typeface.NORMAL), 12 * u, SUB);
+        if (ni == 0) c.drawText("Sin incidencias en la zona ✅", pad, hdr + 30 * u, text(Typeface.create("sans-serif", Typeface.NORMAL), 18 * u, GOOD));
         for (int i = 0; i < ni; i++) {
             Traffic.Incident in = inc.get(i);
-            float y = incTop + 14 * u + i * incH;
+            float y = hdr + i * incH;
             String head = in.icon + " " + (in.road.isEmpty() ? "" : in.road + " · ") + in.what
                     + (in.delayMin > 0 ? String.format(l, " (+%d min)", in.delayMin) : "");
-            c.drawText(ellipsize(head, iw, w - 2 * pad), pad, y + 16 * u, iw);
+            c.drawText(ellipsize(head, iw, w - 2 * pad), pad, y + 18 * u, iw);
             String sub = (in.where.isEmpty() ? "" : in.where + " · ") + String.format(l, "a %.1f km", in.distM / 1000f);
-            c.drawText(ellipsize(sub, id, w - 2 * pad), pad + 22 * u, y + 31 * u, id);
+            c.drawText(ellipsize(sub, id, w - 2 * pad - 24 * u), pad + 24 * u, y + 34 * u, id);
         }
-        Paint foot = text(reg, 11 * u, DIM);
-        c.drawText(ellipsize(note, foot, w - 2 * pad), pad, h - 12 * u, foot);
+        footer(c, note, w, h, u);
         return b;
     }
 

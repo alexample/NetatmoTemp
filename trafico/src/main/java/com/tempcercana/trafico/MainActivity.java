@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Gen.migrate(this);
         SharedPreferences p = Gen.prefs(this);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout root = new LinearLayout(this);
@@ -70,9 +71,9 @@ public class MainActivity extends Activity {
         every.setInputType(InputType.TYPE_CLASS_NUMBER);
         incKm = field(root, "Radio de incidencias en km", String.valueOf(p.getInt("inc_km", 5)));
         incKm.setInputType(InputType.TYPE_CLASS_NUMBER);
-        mapCenter = field(root, "Centro del mapa: dirección o coordenadas (por defecto A-5, hacia el km 12)",
+        mapCenter = field(root, "Centro del mapa: dirección o coordenadas (por defecto el C.C. X-Madrid)",
                 p.getString("map_center", Gen.DEFAULT_MAP_CENTER));
-        mapZoom = field(root, "Zoom del mapa (10 = muy lejos … 16 = muy cerca)", String.valueOf(p.getInt("map_zoom", 13)));
+        mapZoom = field(root, "Zoom del mapa (10 = muy lejos … 16 = muy cerca)", String.valueOf(p.getInt("map_zoom", 14)));
         mapZoom.setInputType(InputType.TYPE_CLASS_NUMBER);
         enabled = new CheckBox(this);
         enabled.setText("Generar automáticamente a estas horas");
