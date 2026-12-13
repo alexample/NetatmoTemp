@@ -1485,7 +1485,15 @@ public class TempService extends Service {
             // Banner moderno: condiciones actuales y previsión 24 h, fijo; encima rotan las cámaras.
             ModernBanner.Data d = new ModernBanner.Data();
             d.place = lcdStreet;
-            d.time = lcdTime;
+            // Hora de publicación (la de generar el GIF), no la del dato.
+            d.time = new java.text.SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(new Date());
+            if (history != null) {
+                double[] td = history.statsToday();
+                if (td != null) {
+                    d.stMin = Double.isNaN(lastTempValue) ? td[0] : Math.min(td[0], lastTempValue);
+                    d.stMax = Double.isNaN(lastTempValue) ? td[1] : Math.max(td[1], lastTempValue);
+                }
+            }
             d.temp = lastTempValue;
             d.humidity = lcdHumidity;
             d.pressure = lcdPressure;
@@ -1619,7 +1627,8 @@ public class TempService extends Service {
             try { d = WeatherClient.yesterdayDelta(lastFixLoc.getLatitude(), lastFixLoc.getLongitude()); }
             catch (Exception ignored) {}
         }
-        String now = String.format(l, "Ahora tenemos %.1f °C", lastTempValue);
+        String now = String.format(l, "A las %s tenemos %.1f °C",
+                new java.text.SimpleDateFormat("HH:mm", l).format(new Date()), lastTempValue);
         String place = where.isEmpty() ? "" : " en " + where;
         String vsYesterday = "";
         if (!Double.isNaN(d)) {
@@ -1865,13 +1874,11 @@ public class TempService extends Service {
         return b.toString();
     }
 
-    /** Estadística: " En 24 h: máx 14,1 °C (15:20), mín 5,2 °C (07:40)." */
+    /** Estadística de la estación: " Hoy: máx 14,1 °C y mín 5,2 °C." */
     private String statsSentence(Locale l) {
-        double[] st = history != null ? history.stats24() : null;
-        if (st == null || st[2] - st[0] < 0.05) return "";
-        java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", l);
-        return String.format(l, " En 24 h: máx %.1f °C (%s), mín %.1f °C (%s).",
-                st[2], hm.format(new Date((long) st[3])), st[0], hm.format(new Date((long) st[1])));
+        double[] st = history != null ? history.statsToday() : null;
+        if (st == null || st[1] - st[0] < 0.05) return "";
+        return String.format(l, " Hoy: máx %.1f °C y mín %.1f °C.", st[1], st[0]);
     }
 
     /**
@@ -1883,6 +1890,7 @@ public class TempService extends Service {
         WeatherClient.Forecast fc = forecast;
         // Primera frase del tuit: "Ahora tenemos X °C en …, N grados más/menos que ayer a esta hora."
         int cut = tweet.indexOf(" En las próximas horas");
+        // (la primera frase ya lleva la hora: "A las 13:00 tenemos …")
         String first = cut > 0 ? tweet.substring(0, cut) : tweet.replace(" #tiempo", "");
         String firstNoPlace = first.replaceFirst(" en [^,.]+", "");
         List<String> nowParts = new ArrayList<>();
@@ -1895,8 +1903,8 @@ public class TempService extends Service {
         double rNow = fc != null ? fc.curPrecip : Double.NaN;
         String precip = (!Double.isNaN(rNow) && rNow >= 0.1 ? String.format(l, "🌧️ lloviendo %.1f mm/h", rNow) : "");
         if (!Double.isNaN(r24) && r24 >= 0.1) precip += (precip.isEmpty() ? "" : " · ") + String.format(l, "☔%.1f mm en 24 h", r24);
-        double[] st = history != null ? history.stats24() : null;
-        String stats = st == null || st[2] - st[0] < 0.05 ? "" : String.format(l, "📊 24 h: máx %.1f° · mín %.1f°", st[2], st[0]);
+        double[] st = history != null ? history.statsToday() : null;
+        String stats = st == null || st[1] - st[0] < 0.05 ? "" : String.format(l, "📊 Hoy: máx %.1f° · mín %.1f°", st[1], st[0]);
         List<String> hours = new ArrayList<>();
         if (fc != null && fc.temps != null) {
             for (int i = 2; i < Math.min(13, fc.temps.length); i += 2) {

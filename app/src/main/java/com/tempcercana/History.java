@@ -176,6 +176,23 @@ public class History {
         return new double[]{now - past(HOUR, 20 * 60_000L, pressure), now - past(24 * HOUR, 60 * 60_000L, pressure)};
     }
 
+    /** Mínima y máxima de hoy (desde las 00:00): {mín, máx} o null. */
+    public synchronized double[] statsToday() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        long from = cal.getTimeInMillis();
+        double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        for (Sample s : recent) {
+            if (s.t < from || Double.isNaN(s.temp)) continue;
+            mn = Math.min(mn, s.temp);
+            mx = Math.max(mx, s.temp);
+        }
+        return mx >= mn ? new double[]{mn, mx} : null;
+    }
+
     /** Mínima y máxima de las últimas 24 h: {mín, hora mín (ms), máx, hora máx (ms)} o null. */
     public synchronized double[] stats24() {
         long cutoff = System.currentTimeMillis() - 24 * HOUR;

@@ -25,6 +25,7 @@ final class ModernBanner {
         double temp = Double.NaN, humidity = Double.NaN, pressure = Double.NaN, wind = Double.NaN,
                 change1h = Double.NaN, change24h = Double.NaN, rain24 = Double.NaN;
         String windDir = "";
+        double stMax = Double.NaN, stMin = Double.NaN; // de la estación, hoy
         int code = -1;
         boolean day = true;
         int[] hours;
@@ -52,7 +53,12 @@ final class ModernBanner {
         Paint cap = text(med, 15 * u, SUB);
         cap.setLetterSpacing(0.12f);
         String place = d.place == null ? "" : d.place.toUpperCase(l);
-        c.drawText(ellipsize("PRÓXIMOS DÍAS" + (place.isEmpty() ? "" : " · " + place), cap, w - 2 * pad), pad + 8 * u, 40 * u, cap);
+        Paint capR = text(med, 15 * u, SUB);
+        capR.setTextAlign(Paint.Align.RIGHT);
+        String tm = d.time == null ? "" : d.time;
+        if (!tm.isEmpty()) c.drawText(tm, w - pad - 8 * u, 40 * u, capR);
+        c.drawText(ellipsize("PRÓXIMOS DÍAS" + (place.isEmpty() ? "" : " · " + place), cap,
+                w - 2 * pad - (tm.isEmpty() ? 0 : capR.measureText(tm) + 24 * u)), pad + 8 * u, 40 * u, cap);
         int n = d.dDates == null ? 0 : Math.min(7, d.dDates.length);
         if (n == 0) {
             c.drawText("Sin previsión por días", pad + 8 * u, 120 * u, text(reg, 20 * u, SUB));
@@ -159,10 +165,11 @@ final class ModernBanner {
         double mx = -Double.MAX_VALUE, mn = Double.MAX_VALUE;
         int n = d.temps == null ? 0 : Math.min(25, d.temps.length);
         for (int i = 0; i < n; i++) if (!Double.isNaN(d.temps[i])) { mx = Math.max(mx, d.temps[i]); mn = Math.min(mn, d.temps[i]); }
-        if (mx >= mn) {
+        // Máxima y mínima medidas por la estación hoy (no las de la previsión).
+        if (!Double.isNaN(d.stMax) && !Double.isNaN(d.stMin)) {
             Paint mm = text(reg, 15 * u, SUB);
             mm.setTextAlign(Paint.Align.RIGHT);
-            c.drawText(String.format(l, "Máx %.0f°   Mín %.0f°", mx, mn), w - pad, 168 * u, mm);
+            c.drawText(String.format(l, "Hoy máx %.1f°  mín %.1f°", d.stMax, d.stMin), w - pad, 168 * u, mm);
         }
 
         // Fila de datos actuales.
