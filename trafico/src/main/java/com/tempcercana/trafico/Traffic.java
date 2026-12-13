@@ -83,12 +83,36 @@ final class Traffic {
 
     /** Dirección o nombre de un sitio → coordenadas (OpenStreetMap; se guarda para no repetir). */
     static double[] locate(Context c, String q) throws Exception {
+        return locate(c, q, "", Double.NaN, Double.NaN);
+    }
+
+    /**
+     * Dirección o nombre de un sitio → coordenadas. Con clave de TomTom se usa su buscador (encuentra
+     * hospitales, estaciones, centros comerciales…), cerca del punto dado; si no, OpenStreetMap.
+     */
+    static double[] locate(Context c, String q, String ttKey, double nearLat, double nearLon) throws Exception {
         double[] at = parseCoords(q);
         if (at != null) return at;
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String key = "geo:" + q.trim().toLowerCase(Locale.ROOT);
+        String key = "geo2:" + q.trim().toLowerCase(Locale.ROOT);
         String cached = p.getString(key, "");
         if (!cached.isEmpty()) return parseCoords(cached);
+        if (ttKey != null && !ttKey.isEmpty()) {
+            try {
+                String url = "https://api.tomtom.com/search/2/search/" + URLEncoder.encode(q, "UTF-8").replace("+", "%20")
+                        + ".json?key=" + URLEncoder.encode(ttKey, "UTF-8") + "&countrySet=ES&language=es-ES&limit=1"
+                        + (Double.isNaN(nearLat) ? "" : String.format(Locale.US, "&lat=%.5f&lon=%.5f&radius=15000", nearLat, nearLon));
+                JSONArray r = new JSONObject(get(url)).optJSONArray("results");
+                if (r != null && r.length() > 0) {
+                    JSONObject pos = r.getJSONObject(0).getJSONObject("position");
+                    double lat = pos.getDouble("lat"), lon = pos.getDouble("lon");
+                    p.edit().putString(key, String.format(Locale.US, "%.6f, %.6f", lat, lon)).apply();
+                    return new double[]{lat, lon};
+                }
+            } catch (Exception e) {
+                AppLog.add(c, "Buscador TomTom («" + q + "»): " + e.getMessage());
+            }
+        }
         String json = get("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=es&q="
                 + URLEncoder.encode(q, "UTF-8"));
         JSONArray a = new JSONArray(json);

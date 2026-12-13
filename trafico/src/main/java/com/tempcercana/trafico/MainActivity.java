@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private EditText key, ref, tag, dests, cams, shots, every, incKm, times;
+    private EditText key, ref, tag, dests, cams, shots, every, incKm, times, mapCenter, mapZoom;
     private CheckBox enabled;
     private TextView status, log;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -51,10 +51,10 @@ public class MainActivity extends Activity {
                 + " (también al portapapeles).", Html.FROM_HTML_MODE_COMPACT));
         root.addView(intro);
 
-        key = field(root, "Clave de TomTom (gratis en developer.tomtom.com)", p.getString("tomtom_key", ""));
+        key = field(root, "Clave de TomTom (gratis en my.tomtom.com)", p.getString("tomtom_key", ""));
         Button getKey = new Button(this);
         getKey.setText("Conseguir clave de TomTom");
-        getKey.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.tomtom.com/"))));
+        getKey.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://my.tomtom.com/"))));
         root.addView(getKey);
         ref = field(root, "Punto de salida: dirección o coordenadas (lat, lon)", p.getString("ref", Gen.DEFAULT_REF));
         tag = field(root, "Lugar en el GIF y el texto", p.getString("tag", Gen.DEFAULT_TAG));
@@ -70,6 +70,10 @@ public class MainActivity extends Activity {
         every.setInputType(InputType.TYPE_CLASS_NUMBER);
         incKm = field(root, "Radio de incidencias en km", String.valueOf(p.getInt("inc_km", 5)));
         incKm.setInputType(InputType.TYPE_CLASS_NUMBER);
+        mapCenter = field(root, "Centro del mapa: dirección o coordenadas (por defecto A-5, hacia el km 12)",
+                p.getString("map_center", Gen.DEFAULT_MAP_CENTER));
+        mapZoom = field(root, "Zoom del mapa (10 = muy lejos … 16 = muy cerca)", String.valueOf(p.getInt("map_zoom", 13)));
+        mapZoom.setInputType(InputType.TYPE_CLASS_NUMBER);
         enabled = new CheckBox(this);
         enabled.setText("Generar automáticamente a estas horas");
         enabled.setChecked(p.getBoolean("enabled", true));
@@ -188,6 +192,8 @@ public class MainActivity extends Activity {
         try { e.putInt("shots", Math.max(1, Math.min(10, Integer.parseInt(shots.getText().toString().trim())))); } catch (Exception ignored) {}
         try { e.putInt("every_s", Math.max(10, Math.min(120, Integer.parseInt(every.getText().toString().trim())))); } catch (Exception ignored) {}
         try { e.putInt("inc_km", Math.max(1, Math.min(30, Integer.parseInt(incKm.getText().toString().trim())))); } catch (Exception ignored) {}
+        e.putString("map_center", mapCenter.getText().toString().trim());
+        try { e.putInt("map_zoom", Math.max(10, Math.min(16, Integer.parseInt(mapZoom.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();

@@ -24,6 +24,8 @@ final class Gen {
             + "Universidad Rey Juan Carlos | Universidad Rey Juan Carlos, Avenida de Atenas, Alcorcón\n"
             + "C.C. Tres Aguas | Centro Comercial Tres Aguas, Alcorcón\n"
             + "X-Madrid | X-Madrid, Alcorcón";
+    /** Centro del mapa: A-5 hacia el km 12 (aprox.). Se puede cambiar en Ajustes. */
+    static final String DEFAULT_MAP_CENTER = "40.3610, -3.8090";
     static final String GIF = "trafico.gif", TXT = "trafico.txt";
     private static final Object LOCK = new Object();
     private static final int W = 600, TOP_H = 338;
@@ -72,7 +74,7 @@ final class Gen {
                 note = "Tiempos e incidencias: TomTom · cámaras: DGT · comparado con lo habitual a esta hora";
                 for (Traffic.Dest d : dests) {
                     try {
-                        double[] to = Traffic.locate(c, d.where);
+                        double[] to = Traffic.locate(c, d.where, key, at[0], at[1]);
                         d.lat = to[0];
                         d.lon = to[1];
                         Traffic.travel(key, at[0], at[1], d);
@@ -89,7 +91,9 @@ final class Gen {
                     AppLog.add(c, "Incidencias: " + e.getMessage());
                 }
                 try {
-                    map = TrafficGif.label(Traffic.map(key, at[0], at[1], 14, W, TOP_H), "🗺️ Tráfico ahora");
+                    double[] mc = Traffic.locate(c, p.getString("map_center", DEFAULT_MAP_CENTER), key, at[0], at[1]);
+                    int zoom = Math.max(10, Math.min(16, p.getInt("map_zoom", 13)));
+                    map = TrafficGif.label(Traffic.map(key, mc[0], mc[1], zoom, W, TOP_H), "🗺️ Tráfico ahora");
                 } catch (Exception e) {
                     AppLog.add(c, "Mapa: " + e.getMessage());
                 }
