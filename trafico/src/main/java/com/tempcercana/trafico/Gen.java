@@ -17,14 +17,6 @@ final class Gen {
     static final String DEFAULT_TAG = "#Ensanchesur";
     static final String DEFAULT_TIMES = "07:30, 08:30, 14:30, 18:30";
     static final String DEFAULT_CAMS = "https://etraffic.dgt.es/camarasEtraffic/799.jpg\nhttps://etraffic.dgt.es/camarasEtraffic/796.jpg";
-    static final String DEFAULT_DESTS =
-            "Hospital Fundación Alcorcón | Hospital Universitario Fundación Alcorcón, Alcorcón\n"
-            + "Alcorcón Central (Cercanías y Metro) | Estación de Alcorcón Central, Alcorcón\n"
-            + "Ayuntamiento | Plaza de España 1, Alcorcón\n"
-            + "Universidad Rey Juan Carlos | Universidad Rey Juan Carlos, Avenida de Atenas, Alcorcón\n"
-            + "C.C. Tres Aguas | Centro Comercial Tres Aguas, Alcorcón\n"
-            + "X-Madrid | X-Madrid, Alcorcón\n"
-            + EXTRA_DESTS;
     /** Añadidos después: se suman también a una lista ya guardada. */
     static final String EXTRA_DESTS =
             "Madrid (Sol) | Puerta del Sol, Madrid\n"
@@ -33,6 +25,14 @@ final class Gen {
             + "Majadahonda | Majadahonda\n"
             + "Getafe | Getafe\n"
             + "Navalcarnero | Navalcarnero";
+    static final String DEFAULT_DESTS =
+            "Hospital Fundación Alcorcón | Hospital Universitario Fundación Alcorcón, Alcorcón\n"
+            + "Alcorcón Central (Cercanías y Metro) | Estación de Alcorcón Central, Alcorcón\n"
+            + "Ayuntamiento | Plaza de España 1, Alcorcón\n"
+            + "Universidad Rey Juan Carlos | Universidad Rey Juan Carlos, Avenida de Atenas, Alcorcón\n"
+            + "C.C. Tres Aguas | Centro Comercial Tres Aguas, Alcorcón\n"
+            + "X-Madrid | X-Madrid, Alcorcón\n"
+            + EXTRA_DESTS;
     /** Centro del mapa: A-5 hacia el km 12 (aprox.). Se puede cambiar en Ajustes. */
     static final String DEFAULT_MAP_CENTER = "X-Madrid, Alcorcón";
     static final String OLD_MAP_CENTER = "40.3610, -3.8090";
