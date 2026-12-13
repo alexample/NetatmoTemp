@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Solo Android 9 o anterior: guardar el GIF en carpetas públicas. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
@@ -33,6 +37,16 @@
                 <action android:name="com.tempcercana.trafico.GENERAR" />
             </intent-filter>
         </receiver>
+
+        <!-- Genera el GIF en primer plano (con aviso) para que Android no lo corte a mitad del timelapse. -->
+        <service
+            android:name=".GenService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Captura durante unos minutos las cámaras de tráfico y genera un GIF a las horas programadas" />
+        </service>
 
         <service
             android:name=".GenJob"

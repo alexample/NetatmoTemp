@@ -58,8 +58,18 @@ final class Sched {
         AppLog.add(c, "Horas programadas: próxima " + txt);
     }
 
-    /** Lanza la generación en una tarea del sistema (espera a que haya red). */
+    /** Lanza la generación: servicio en primer plano (fiable) y, si Android no lo deja, una tarea. */
     static void runNow(Context c) {
+        try {
+            c.startForegroundService(new Intent(c, GenService.class));
+        } catch (Exception e) {
+            AppLog.add(c, "Servicio no permitido ahora (" + e.getClass().getSimpleName() + "); se usa una tarea");
+            runAsJob(c);
+        }
+    }
+
+    /** Generación en una tarea del sistema (espera a que haya red; Android puede retrasarla). */
+    static void runAsJob(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         JobInfo job = new JobInfo.Builder(42, new ComponentName(c, GenJob.class))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

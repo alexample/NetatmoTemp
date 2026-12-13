@@ -96,18 +96,21 @@ public class MainActivity extends Activity {
         now.setText("Generar ahora");
         now.setOnClickListener(v -> {
             save();
-            Toast.makeText(this, "Generando… el timelapse tarda unos minutos; mira el registro", Toast.LENGTH_LONG).show();
-            new Thread(() -> {
-                String msg;
-                try { msg = Gen.run(this); } catch (Throwable e) {
-                    msg = "Error: " + e.getMessage();
-                    AppLog.add(this, "ERROR: " + e.getClass().getSimpleName() + ": " + e.getMessage());
-                }
-                final String m = msg;
-                h.post(() -> { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); refresh(); });
-            }).start();
+            Sched.runNow(this);
+            Toast.makeText(this, "Generando… el timelapse tarda unos minutos; puedes salir de la app", Toast.LENGTH_LONG).show();
         });
         root.addView(now);
+        Button battery = new Button(this);
+        battery.setText("Quitar la optimización de batería (para que funcione en segundo plano)");
+        battery.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            }
+        });
+        root.addView(battery);
 
         Button share = new Button(this);
         share.setText("Compartir el último GIF");
@@ -164,6 +167,8 @@ public class MainActivity extends Activity {
         setContentView(sv);
 
         List<String> need = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.POST_NOTIFICATIONS);
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
