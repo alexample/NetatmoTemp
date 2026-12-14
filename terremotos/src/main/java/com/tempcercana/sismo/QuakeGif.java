@@ -82,6 +82,7 @@ final class QuakeGif {
 
     static String depthClass(double d) {
         if (Double.isNaN(d)) return "";
+        if (d < 15) return "muy superficial";
         if (d < 70) return "superficial";
         if (d < 300) return "intermedio";
         return "profundo";
@@ -176,7 +177,7 @@ final class QuakeGif {
             c.drawText(mapLabel, 18, 28, lab);
             Paint attr = text(reg, 10, 0xCCFFFFFF);
             attr.setTextAlign(Paint.Align.RIGHT);
-            c.drawText("© OpenStreetMap © CARTO", W - 6, MAP_H - 6, attr);
+            c.drawText("© colaboradores de OpenStreetMap", W - 6, MAP_H - 6, attr);
         }
         float y0 = MAP_H, pad = 22;
         // Franja con la magnitud.

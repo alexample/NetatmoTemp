@@ -21,7 +21,7 @@ import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Terremotos: IGN (canal RSS de los últimos 10 días en España) y EMSC (profundidad, hora UTC, historial). */
+/** Mapas: teselas de OpenStreetMap (CARTO ya pide clave). Terremotos: IGN (canal RSS de los últimos 10 días en España) y EMSC (profundidad, hora UTC, historial). */
 final class Quakes {
     private Quakes() {}
 
@@ -39,7 +39,7 @@ final class Quakes {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(20000);
         con.setReadTimeout(40000);
-        con.setRequestProperty("User-Agent", "TerremotosEspana/1.0 (Android)");
+        con.setRequestProperty("User-Agent", "TerremotosEspana/1.1 (app Android de uso personal; avisos de terremotos)");
         try {
             int code = con.getResponseCode();
             if (code == 204) return new byte[0];
@@ -212,15 +212,25 @@ final class Quakes {
         int x0 = (int) Math.floor(m.ox / 256), y0 = (int) Math.floor(m.oy / 256);
         int x1 = (int) Math.floor((m.ox + w) / 256), y1 = (int) Math.floor((m.oy + h) / 256);
         int n = 1 << z;
-        String[] sub = {"a", "b", "c"};
+        // Teselas de OpenStreetMap (sin clave), pasadas a tonos oscuros: invertidas y desaturadas.
+        android.graphics.ColorMatrix inv = new android.graphics.ColorMatrix(new float[]{
+                -1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0});
+        android.graphics.ColorMatrix sat = new android.graphics.ColorMatrix();
+        sat.setSaturation(0.25f);
+        inv.postConcat(sat);
+        android.graphics.ColorMatrix dim = new android.graphics.ColorMatrix();
+        dim.setScale(0.85f, 0.9f, 1.0f, 1f);
+        inv.postConcat(dim);
+        android.graphics.Paint dark = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        dark.setColorFilter(new android.graphics.ColorMatrixColorFilter(inv));
         for (int ty = y0; ty <= y1; ty++) {
             if (ty < 0 || ty >= n) continue;
             for (int tx = x0; tx <= x1; tx++) {
                 int wx = ((tx % n) + n) % n;
                 try {
-                    byte[] b = getBytes("https://" + sub[(wx + ty) % 3] + ".basemaps.cartocdn.com/dark_all/" + z + "/" + wx + "/" + ty + ".png");
+                    byte[] b = getBytes("https://tile.openstreetmap.org/" + z + "/" + wx + "/" + ty + ".png");
                     Bitmap t = BitmapFactory.decodeByteArray(b, 0, b.length);
-                    if (t != null) c.drawBitmap(t, (float) (tx * 256 - m.ox), (float) (ty * 256 - m.oy), null);
+                    if (t != null) c.drawBitmap(t, (float) (tx * 256 - m.ox), (float) (ty * 256 - m.oy), dark);
                 } catch (Exception ignored) {}
             }
         }
