@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
         cams.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_VARIATION_URI);
         shots = field(root, "Capturas del timelapse (1-10)", String.valueOf(p.getInt("shots", 6)));
         shots.setInputType(InputType.TYPE_CLASS_NUMBER);
-        every = field(root, "Segundos entre capturas (10-120)", String.valueOf(p.getInt("every_s", 60)));
+        every = field(root, "Segundos entre capturas (10-600; 240 = 4 min)", String.valueOf(p.getInt("every_s", 240)));
         every.setInputType(InputType.TYPE_CLASS_NUMBER);
         incKm = field(root, "Radio de incidencias en km", String.valueOf(p.getInt("inc_km", 5)));
         incKm.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
         now.setOnClickListener(v -> {
             save();
             Sched.runNow(this);
-            Toast.makeText(this, "Generando… el timelapse tarda unos minutos; puedes salir de la app", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Generando… con 4 min entre tomas tarda unos 20 min; puedes salir de la app", Toast.LENGTH_LONG).show();
         });
         root.addView(now);
         Button battery = new Button(this);
@@ -207,7 +207,7 @@ public class MainActivity extends Activity {
         e.putString("dests", dests.getText().toString().trim());
         e.putString("cams", cams.getText().toString().trim());
         try { e.putInt("shots", Math.max(1, Math.min(10, Integer.parseInt(shots.getText().toString().trim())))); } catch (Exception ignored) {}
-        try { e.putInt("every_s", Math.max(10, Math.min(120, Integer.parseInt(every.getText().toString().trim())))); } catch (Exception ignored) {}
+        try { e.putInt("every_s", Math.max(10, Math.min(600, Integer.parseInt(every.getText().toString().trim())))); } catch (Exception ignored) {}
         try { e.putInt("inc_km", Math.max(1, Math.min(30, Integer.parseInt(incKm.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putString("map_center", mapCenter.getText().toString().trim());
         try { e.putInt("map_zoom", Math.max(10, Math.min(16, Integer.parseInt(mapZoom.getText().toString().trim())))); } catch (Exception ignored) {}

@@ -58,11 +58,12 @@ final class Gen {
     /** v3: el centro del mapa pasa de X-Madrid a IKEA (si no se había cambiado a mano). */
     static void migrate3(Context c) {
         SharedPreferences p = prefs(c);
-        if (p.getBoolean("migr_v3", false)) return;
+        if (p.getBoolean("migr_v4", false)) return;
         SharedPreferences.Editor e = p.edit();
         String mc = p.getString("map_center", "");
         if (mc.isEmpty() || mc.equals("X-Madrid, Alcorcón") || mc.equals(OLD_MAP_CENTER)) e.putString("map_center", DEFAULT_MAP_CENTER);
-        e.putBoolean("migr_v3", true).apply();
+        if (p.getInt("every_s", 60) == 60) e.putInt("every_s", 240); // 4 min entre tomas
+        e.putBoolean("migr_v3", true).putBoolean("migr_v4", true).apply();
     }
     static final String GIF = "trafico.gif", TXT = "trafico.txt";
     private static final Object LOCK = new Object();
@@ -86,7 +87,7 @@ final class Gen {
             List<String> camUrls = new ArrayList<>();
             for (String s : p.getString("cams", DEFAULT_CAMS).split("[\\s,;]+")) if (s.startsWith("http")) camUrls.add(s.trim());
             int shots = Math.max(1, Math.min(10, p.getInt("shots", 6)));
-            int every = Math.max(10, Math.min(120, p.getInt("every_s", 60)));
+            int every = Math.max(10, Math.min(600, p.getInt("every_s", 240)));
             List<List<Bitmap>> cams = new ArrayList<>();
             for (int i = 0; i < camUrls.size(); i++) cams.add(new ArrayList<>());
             for (int s = 0; s < shots; s++) {

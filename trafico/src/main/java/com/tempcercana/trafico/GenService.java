@@ -25,7 +25,7 @@ public class GenService extends Service {
         Notification n = new Notification.Builder(this, "gen")
                 .setSmallIcon(android.R.drawable.ic_dialog_map)
                 .setContentTitle("Tráfico cerca")
-                .setContentText("Generando el GIF de tráfico (unos minutos)…")
+                .setContentText("Generando el GIF de tráfico (timelapse en curso)…")
                 .setOngoing(true)
                 .build();
         try {
@@ -45,7 +45,7 @@ public class GenService extends Service {
         new Thread(() -> {
             PowerManager.WakeLock wl = getSystemService(PowerManager.class)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "trafico:gen");
-            wl.acquire(15 * 60_000L);
+            wl.acquire(70 * 60_000L); // hasta 10 tomas x 4-6 min
             try {
                 Gen.run(this);
             } catch (Throwable e) {
