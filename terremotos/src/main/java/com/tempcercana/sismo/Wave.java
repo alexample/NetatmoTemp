@@ -86,26 +86,33 @@ final class Wave {
             long t0 = q.timeUtc - 20_000L;
             long t1 = q.timeUtc + (long) ((s.dist / 3.5 + 60) * 1000);
             String loc = s.loc.isEmpty() ? "--" : s.loc;
-            String base = "https://service.iris.edu/irisws/timeseries/1/query?net=" + s.net + "&sta=" + s.sta + "&loc=" + loc
-                    + "&cha=" + s.cha + "&start=" + iso(t0) + "&end=" + iso(t1);
-            for (String opts : new String[]{"&taper=0.05&bpfilter=1-8&demean=true&output=ascii1", "&demean=true&output=ascii1", "&output=ascii"}) {
+            String qs = "?net=" + s.net + "&sta=" + s.sta + "&loc=" + loc + "&cha=" + s.cha + "&start=" + iso(t0) + "&end=" + iso(t1);
+            // Datos en miniSEED del servicio FDSN estándar: primero el federador europeo (EIDA), luego IRIS.
+            boolean got = false;
+            for (String host : new String[]{"https://federator.orfeus-eu.org/fdsnws/dataselect/1/query",
+                    "https://service.iris.edu/fdsnws/dataselect/1/query"}) {
                 try {
-                    Trace t = parse(Quakes.get(base + opts));
-                    if (t.data.length < 50) throw new Exception("pocos datos");
+                    byte[] raw = Quakes.getBytes(host + qs);
+                    if (raw.length < 128) continue;
+                    MiniSeed.Result r = MiniSeed.read(raw);
+                    if (r.data.length < 50 || r.sps <= 0) continue;
+                    Trace t = new Trace();
+                    t.data = r.data;
+                    t.sps = r.sps;
+                    t.start = r.start;
                     t.station = s.net + "." + s.sta;
                     t.channel = s.cha;
                     t.site = s.site;
                     t.distKm = s.dist;
-                    if (t.start == 0) t.start = t0;
-                    if (!opts.contains("bpfilter")) highpass(t);
-                    AppLog.add(c, String.format(Locale.US, "Forma de onda: %s %s a %.0f km (%d datos)", t.station, t.channel, t.distKm, t.data.length));
+                    filter(t);
+                    AppLog.add(c, String.format(Locale.US, "Forma de onda: %s %s a %.0f km (%d datos, %s)",
+                            t.station, t.channel, t.distKm, t.data.length, new java.net.URL(host).getHost()));
                     return t;
                 } catch (Exception e) {
                     last = e;
-                    String m = String.valueOf(e.getMessage());
-                    if (m.contains("HTTP 404") || m.contains("HTTP 204") || m.contains("pocos datos") || m.contains("sin frecuencia")) { AppLog.add(c, "  " + s.net + "." + s.sta + String.format(Locale.US, " (%.0f km): sin datos", s.dist)); break; } // sin datos: siguiente estación
                 }
             }
+            if (!got) AppLog.add(c, "  " + s.net + "." + s.sta + String.format(Locale.US, " (%.0f km): sin datos", s.dist));
             tried++;
         }
         throw new Exception("ninguna de las " + tried + " estaciones probadas tiene datos abiertos de ese momento"
@@ -145,7 +152,27 @@ final class Wave {
         return t;
     }
 
-    /** Si no se pudo filtrar en el servidor: quitar la deriva lenta con una media móvil de 1 s. */
+    /** Filtro paso banda sencillo (~1–8 Hz): quita la media, la deriva lenta y el ruido rápido. */
+    private static void filter(Trace t) {
+        double mean = 0;
+        for (float v : t.data) mean += v;
+        mean /= t.data.length;
+        double dt = 1 / t.sps;
+        double rcH = 1 / (2 * Math.PI * 1.0), aH = rcH / (rcH + dt);
+        double rcL = 1 / (2 * Math.PI * Math.min(8.0, t.sps / 2.5)), aL = dt / (rcL + dt);
+        double prevX = t.data[0] - mean, hp = 0, lp = 0;
+        for (int pass = 0; pass < 2; pass++) { // dos pasadas = filtro más marcado
+            for (int i = 0; i < t.data.length; i++) {
+                double x = (pass == 0 ? t.data[i] - mean : t.data[i]);
+                hp = aH * (hp + x - prevX);
+                prevX = x;
+                lp = lp + aL * (hp - lp);
+                t.data[i] = (float) lp;
+            }
+            prevX = t.data[0]; hp = 0; lp = 0;
+        }
+    }
+
     private static void highpass(Trace t) {
         int win = Math.max(3, (int) t.sps);
         float[] out = new float[t.data.length];
@@ -229,7 +256,7 @@ final class Wave {
         c.drawText(QuakeGif.ellipsize(String.format(es, "Estación %s%s a %.0f km · componente vertical", t.station, site, t.distKm),
                 info, w - 2 * pad), pad, h - 52, info);
         Paint foot = QuakeGif.text(reg, 11, QuakeGif.DIM);
-        c.drawText("Datos: archivo sísmico abierto de IRIS / EarthScope · filtrado 1–8 Hz · llegadas P y S estimadas", pad, h - 20, foot);
+        c.drawText("Datos: EIDA / IRIS (FDSN) · filtrado ~1–8 Hz · llegadas P y S estimadas", pad, h - 20, foot);
         return b;
     }
 }
