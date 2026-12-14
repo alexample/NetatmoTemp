@@ -561,8 +561,43 @@ public class GifWriter {
         return uri;
     }
 
+    /** ¿Tiene la app "Acceso a todos los archivos"? Entonces se sobrescribe siempre el mismo fichero. */
+    static boolean allFiles() {
+        return android.os.Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager();
+    }
+
+    /**
+     * Con acceso a todos los archivos: escribe el fichero con su nombre de siempre (aunque lo creara
+     * una instalación anterior), borra las copias "nombre (1).gif", "nombre_20261213_….gif" y lo
+     * registra en la galería. Devuelve su content:// para compartirlo.
+     */
+    private static Uri directSave(Context c, byte[] data, String dirType, String name) throws IOException {
+        java.io.File dir = new java.io.File(Environment.getExternalStoragePublicDirectory(dirType), "NetatmoTemp");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("No se pudo crear " + dir);
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        java.util.regex.Pattern copy = java.util.regex.Pattern.compile(
+                java.util.regex.Pattern.quote(base) + "( \\(\\d+\\)|_\\d{8}_\\d{4,6})" + java.util.regex.Pattern.quote(ext));
+        java.util.List<String> paths = new java.util.ArrayList<>();
+        java.io.File[] list = dir.listFiles();
+        if (list != null) for (java.io.File f : list)
+            if (copy.matcher(f.getName()).matches() && f.delete()) paths.add(f.getAbsolutePath());
+        java.io.File out = new java.io.File(dir, name);
+        try (java.io.FileOutputStream os = new java.io.FileOutputStream(out, false)) { os.write(data); }
+        paths.add(out.getAbsolutePath());
+        final Uri[] res = new Uri[1];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final String target = out.getAbsolutePath();
+        android.media.MediaScannerConnection.scanFile(c, paths.toArray(new String[0]), null, (path, uri) -> {
+            if (target.equals(path)) { res[0] = uri; done.countDown(); }
+        });
+        try { done.await(8, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return res[0] != null ? res[0] : Uri.fromFile(out);
+    }
+
     /** Guarda (o sustituye) un fichero en Descargas/NetatmoTemp. */
     public static Uri saveDownload(Context c, byte[] data, String name, String mime) throws IOException {
+        if (allFiles()) return directSave(c, data, Environment.DIRECTORY_DOWNLOADS, name);
         if (android.os.Build.VERSION.SDK_INT < 29)
             return legacySave(c, data, Environment.DIRECTORY_DOWNLOADS, name, mime, false);
         ContentResolver cr = c.getContentResolver();
@@ -590,6 +625,7 @@ public class GifWriter {
     }
 
     public static Uri save(Context c, byte[] gif, String name) throws IOException {
+        if (allFiles()) return directSave(c, gif, Environment.DIRECTORY_PICTURES, name);
         if (android.os.Build.VERSION.SDK_INT < 29)
             return legacySave(c, gif, Environment.DIRECTORY_PICTURES, name, "image/gif", true);
         ContentResolver cr = c.getContentResolver();

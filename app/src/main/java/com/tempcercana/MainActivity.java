@@ -266,6 +266,22 @@ public class MainActivity extends Activity {
         tweetPlace = field(root, "Lugar en el tuit y el informe (vacío = el de la estación)",
                 p.getString("tweet_place", TempService.DEFAULT_TWEET_PLACE), false);
         root.addView(applyX);
+        Button allFiles = new Button(this);
+        allFiles.setText(GifWriter.allFiles() ? "Acceso a todos los archivos: CONCEDIDO (se sobrescribe siempre el mismo fichero)"
+                : "Permitir acceso a todos los archivos (para no crear copias (1), (2)…)");
+        allFiles.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT < 30) {
+                Toast.makeText(this, "En esta versión de Android no hace falta", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+        });
+        root.addView(allFiles);
         root.addView(testX);
 
         retroLcd = new CheckBox(this);
