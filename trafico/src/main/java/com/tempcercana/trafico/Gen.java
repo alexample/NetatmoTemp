@@ -34,7 +34,7 @@ final class Gen {
             + "X-Madrid | X-Madrid, Alcorcón\n"
             + EXTRA_DESTS;
     /** Centro del mapa: A-5 hacia el km 12 (aprox.). Se puede cambiar en Ajustes. */
-    static final String DEFAULT_MAP_CENTER = "X-Madrid, Alcorcón";
+    static final String DEFAULT_MAP_CENTER = "IKEA Alcorcón";
     static final String OLD_MAP_CENTER = "40.3610, -3.8090";
 
     /** Ajustes guardados con valores de versiones anteriores: se ponen al día una vez. */
@@ -54,6 +54,16 @@ final class Gen {
         }
         e.putBoolean("migr_v2", true).apply();
     }
+
+    /** v3: el centro del mapa pasa de X-Madrid a IKEA (si no se había cambiado a mano). */
+    static void migrate3(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("migr_v3", false)) return;
+        SharedPreferences.Editor e = p.edit();
+        String mc = p.getString("map_center", "");
+        if (mc.isEmpty() || mc.equals("X-Madrid, Alcorcón") || mc.equals(OLD_MAP_CENTER)) e.putString("map_center", DEFAULT_MAP_CENTER);
+        e.putBoolean("migr_v3", true).apply();
+    }
     static final String GIF = "trafico.gif", TXT = "trafico.txt";
     private static final Object LOCK = new Object();
     private static final int W = 600, TOP_H = 338;
@@ -65,6 +75,7 @@ final class Gen {
     static String run(Context c) throws Exception {
         synchronized (LOCK) {
             migrate(c);
+            migrate3(c);
             SharedPreferences p = prefs(c);
             AppLog.add(c, "Generando…");
             String key = p.getString("tomtom_key", "").trim();
