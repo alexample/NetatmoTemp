@@ -28,6 +28,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk NetatmoTemp.apk
           cp gasolina/build/outputs/apk/release/gasolina-release.apk GasolinaCerca.apk
           cp trafico/build/outputs/apk/release/trafico-release.apk TraficoCerca.apk
+          cp terremotos/build/outputs/apk/release/terremotos-release.apk TerremotosEspana.apk
 
       - uses: actions/upload-artifact@v4
         continue-on-error: true   # la cuota de artefactos se llena; lo que cuenta es la release
@@ -38,6 +39,7 @@ jobs:
             NetatmoTemp.apk
             GasolinaCerca.apk
             TraficoCerca.apk
+            TerremotosEspana.apk
 
       - name: Publicar release
         if: github.ref == 'refs/heads/main'
@@ -50,3 +52,4 @@ jobs:
             NetatmoTemp.apk
             GasolinaCerca.apk
             TraficoCerca.apk
+            TerremotosEspana.apk
