@@ -34,9 +34,10 @@ final class Traffic {
     }
 
     static final class Incident {
-        String icon = "⚠️", what = "", road = "", where = "";
+        String id = "", icon = "⚠️", what = "", road = "", where = "";
         int delayMin = 0, magnitude = 0;
         float distM;
+        double lat = Double.NaN, lon = Double.NaN;
     }
 
     // ---------- HTTP ----------
@@ -158,7 +159,7 @@ final class Traffic {
     /** Incidencias en un recuadro de ~r km alrededor de (lat, lon), las más importantes primero. */
     static List<Incident> incidents(String key, double lat, double lon, double rKm) throws Exception {
         double dLat = rKm / 111.0, dLon = rKm / (111.0 * Math.cos(Math.toRadians(lat)));
-        String fields = "{incidents{type,geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,"
+        String fields = "{incidents{type,geometry{type,coordinates},properties{id,iconCategory,magnitudeOfDelay,"
                 + "events{description,code},from,to,length,delay,roadNumbers}}}";
         String url = String.format(Locale.US,
                 "https://api.tomtom.com/traffic/services/5/incidentDetails?key=%s&bbox=%.5f,%.5f,%.5f,%.5f"
@@ -199,6 +200,10 @@ final class Traffic {
             }
             Location.distanceBetween(lat, lon, iLat, iLon, dist);
             in.distM = dist[0];
+            in.lat = iLat;
+            in.lon = iLon;
+            in.id = pr.optString("id", "");
+            if (in.id.isEmpty()) in.id = in.road + "|" + in.what + "|" + in.where;
             out.add(in);
         }
         // Primero los cortes y accidentes, luego por retraso y por cercanía.
@@ -245,6 +250,11 @@ final class Traffic {
 
     /** Mapa de tráfico (TomTom, estilo oscuro + flujo) de w x h centrado en (lat, lon). */
     static Bitmap map(String key, double lat, double lon, int zoom, int w, int h) throws Exception {
+        return map(key, lat, lon, zoom, w, h, 0xFF2D7DFF);
+    }
+
+    /** Igual, con el punto del centro del color indicado (rojo para una incidencia). */
+    static Bitmap map(String key, double lat, double lon, int zoom, int w, int h, int dotColor) throws Exception {
         double n = Math.pow(2, zoom);
         double xt = (lon + 180) / 360 * n;
         double yt = (1 - Math.log(Math.tan(Math.toRadians(lat)) + 1 / Math.cos(Math.toRadians(lat))) / Math.PI) / 2 * n;
@@ -281,10 +291,12 @@ final class Traffic {
         Canvas oc = new Canvas(out);
         Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         float mx = (float) ((px - left) * scale), my = (float) ((py - top) * scale);
+        float r = dotColor == 0xFF2D7DFF ? 1f : 1.8f;
+        if (r > 1) { dot.setColor(0x55FF3B3B); oc.drawCircle(mx, my, 26, dot); }
         dot.setColor(0xFFFFFFFF);
-        oc.drawCircle(mx, my, 9, dot);
-        dot.setColor(0xFF2D7DFF);
-        oc.drawCircle(mx, my, 6, dot);
+        oc.drawCircle(mx, my, 9 * r, dot);
+        dot.setColor(dotColor);
+        oc.drawCircle(mx, my, 6 * r, dot);
         return out;
     }
 

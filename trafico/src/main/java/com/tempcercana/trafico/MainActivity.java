@@ -25,7 +25,7 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private EditText key, ref, tag, dests, cams, shots, every, incKm, times, mapCenter, mapZoom;
-    private CheckBox enabled;
+    private CheckBox enabled, watch;
     private TextView status, log;
     private android.widget.ImageView preview;
     private long shownOk = -1;
@@ -91,12 +91,22 @@ public class MainActivity extends Activity {
         enabled.setChecked(p.getBoolean("enabled", true));
         root.addView(enabled);
         times = field(root, "Horas, separadas por comas", p.getString("times", Gen.DEFAULT_TIMES));
+        watch = new CheckBox(this);
+        watch.setText("Vigilar incidencias nuevas cada 30 min en autovías y carreteras: si aparece alguna, "
+                + "se escribe " + Inc.GIF + " e " + Inc.TXT + " (y el texto va al portapapeles)");
+        watch.setChecked(p.getBoolean("watch", true));
+        root.addView(watch);
+        Button watchNow = new Button(this);
+        watchNow.setText("Comprobar incidencias ahora");
+        watchNow.setOnClickListener(v -> { save(); Sched.watchNow(this); Toast.makeText(this, "Comprobando…", Toast.LENGTH_SHORT).show(); });
+        root.addView(watchNow);
 
         Button apply = new Button(this);
         apply.setText("Aplicar configuración");
         apply.setOnClickListener(v -> {
             save();
             Sched.schedule(this);
+            Sched.scheduleWatch(this);
             refresh();
             String nx = Gen.prefs(this).getString("next", "");
             Toast.makeText(this, nx.isEmpty() ? "Guardado" : "Guardado. Próxima: " + nx, Toast.LENGTH_LONG).show();
@@ -200,6 +210,7 @@ public class MainActivity extends Activity {
             need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
         if (!p.contains("next")) Sched.schedule(this);
+        if (!p.contains("watch_next")) Sched.scheduleWatch(this);
     }
 
     @Override
@@ -228,6 +239,7 @@ public class MainActivity extends Activity {
         e.putString("map_center", mapCenter.getText().toString().trim());
         try { e.putInt("map_zoom", Math.max(10, Math.min(16, Integer.parseInt(mapZoom.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
+        e.putBoolean("watch", watch.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();
     }
@@ -264,6 +276,10 @@ public class MainActivity extends Activity {
         long ok = p.getLong("last_ok", 0);
         b.append("\nÚltimo GIF: ").append(ok == 0 ? "ninguno todavía"
                 : java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(new java.util.Date(ok)));
+        b.append("\nVigilancia de incidencias: ").append(p.getBoolean("watch", true)
+                ? "ACTIVADA, próxima " + p.getString("watch_next", "—") : "desactivada");
+        String it = p.getString("inc_text", "");
+        if (!it.isEmpty()) b.append("\n\nÚltima incidencia nueva:\n").append(it);
         String t = p.getString("last_text", "");
         if (!t.isEmpty()) b.append("\n\nÚltimo texto:\n").append(t);
         status.setText(b.toString());

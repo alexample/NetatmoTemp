@@ -19,6 +19,37 @@ final class Sched {
     private Sched() {}
 
     static final String ACTION_ALARM = "com.tempcercana.trafico.ALARMA";
+    static final String ACTION_WATCH = "com.tempcercana.trafico.VIGILAR";
+
+    private static PendingIntent watchIntent(Context c) {
+        return PendingIntent.getBroadcast(c, 2, new Intent(c, AlarmReceiver.class).setAction(ACTION_WATCH),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Siguiente comprobación de incidencias (cada N minutos, 30 por defecto). */
+    static void scheduleWatch(Context c) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        am.cancel(watchIntent(c));
+        SharedPreferences p = Gen.prefs(c);
+        if (!p.getBoolean("watch", true)) { AppLog.add(c, "Vigilancia de incidencias: desactivada"); return; }
+        long at = System.currentTimeMillis() + Math.max(10, p.getInt("watch_min", 30)) * 60_000L;
+        try {
+            boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, watchIntent(c));
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, watchIntent(c));
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, watchIntent(c));
+        }
+        p.edit().putString("watch_next", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(at))).apply();
+    }
+
+    static void watchNow(Context c) {
+        try {
+            c.startForegroundService(new Intent(c, WatchService.class));
+        } catch (Exception e) {
+            AppLog.add(c, "Vigilancia no permitida ahora (" + e.getClass().getSimpleName() + ")");
+        }
+    }
 
     private static PendingIntent alarmIntent(Context c) {
         return PendingIntent.getBroadcast(c, 1, new Intent(c, AlarmReceiver.class).setAction(ACTION_ALARM),

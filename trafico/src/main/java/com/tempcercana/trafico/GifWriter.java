@@ -24,6 +24,45 @@ import java.util.Map;
 public class GifWriter {
 
     /** Codifica los fotogramas (todos del mismo tamaño) con el retardo indicado en centésimas. */
+    /** Fotogramas de diseño plano: paleta con los 255 colores más frecuentes de todos ellos. */
+    public static byte[] encodeFlat(List<Bitmap> frames, int delayCs) throws IOException {
+        int w = frames.get(0).getWidth(), h = frames.get(0).getHeight();
+        int[] all = new int[w * h * frames.size()];
+        for (int f = 0; f < frames.size(); f++) frames.get(f).getPixels(all, f * w * h, w, 0, 0, w, h);
+        int[] top = topColors(all, all.length, 255);
+        int[] pal = new int[256];
+        java.util.Arrays.fill(pal, 0xFF00FF);
+        System.arraycopy(top, 0, pal, 0, top.length);
+        int[] lut = newLut();
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.write("GIF89a".getBytes("US-ASCII"));
+        le16(o, w);
+        le16(o, h);
+        o.write(0xF7);
+        o.write(0);
+        o.write(0);
+        writePal(o, pal);
+        o.write(new byte[]{0x21, (byte) 0xFF, 0x0B});
+        o.write("NETSCAPE2.0".getBytes("US-ASCII"));
+        o.write(new byte[]{0x03, 0x01, 0x00, 0x00, 0x00});
+        for (int f = 0; f < frames.size(); f++) {
+            byte[] out = new byte[w * h];
+            for (int i = 0; i < w * h; i++) out[i] = (byte) map(all[f * w * h + i], pal, lut);
+            o.write(new byte[]{0x21, (byte) 0xF9, 0x04, 0x00});
+            le16(o, delayCs);
+            o.write(new byte[]{0x00, 0x00});
+            o.write(0x2C);
+            le16(o, 0);
+            le16(o, 0);
+            le16(o, w);
+            le16(o, h);
+            o.write(0x00);
+            lzw(out, o);
+        }
+        o.write(0x3B);
+        return o.toByteArray();
+    }
+
     public static byte[] encode(List<Bitmap> frames, int delayCs) throws IOException {
         int w = frames.get(0).getWidth(), h = frames.get(0).getHeight();
         // Paleta: colores reducidos a 5 bits por canal; la pantalla retro tiene muy pocos.

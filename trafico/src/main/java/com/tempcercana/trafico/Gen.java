@@ -202,30 +202,39 @@ final class Gen {
         }
     }
 
+    /**
+     * Tuit ordenado: cabecera con la hora, un destino por línea (los que van con retraso primero)
+     * y después las incidencias. Se recorta quitando destinos e incidencias hasta caber en 280.
+     */
     static String tweet(String tag, List<Traffic.Dest> dests, List<Traffic.Incident> inc) {
         Locale l = new Locale("es", "ES");
-        String head = "🚦 Tráfico" + (tag.isEmpty() ? "" : " desde " + tag) + " ("
-                + new java.text.SimpleDateFormat("HH:mm", l).format(new java.util.Date()) + ")";
+        String head = "🚦 Tráfico" + (tag.isEmpty() ? "" : " desde " + tag) + " · "
+                + new java.text.SimpleDateFormat("HH:mm", l).format(new java.util.Date());
+        List<Traffic.Dest> ok = new ArrayList<>();
+        for (Traffic.Dest d : dests) if (d.liveMin >= 0) ok.add(d);
+        List<Traffic.Dest> sorted = new ArrayList<>(ok);
+        sorted.sort((x, y) -> Integer.compare(y.delayMin >= 1 ? y.delayMin : 0, x.delayMin >= 1 ? x.delayMin : 0));
         List<String> items = new ArrayList<>();
-        for (Traffic.Dest d : dests) {
-            if (d.liveMin < 0) continue;
-            String n = d.name.replaceAll("\\s*\\(.*\\)", "");
-            items.add(n + " " + d.liveMin + " min" + (d.delayMin >= 1 ? String.format(l, " (+%d)", d.delayMin) : ""));
+        for (Traffic.Dest d : sorted) {
+            String n = d.name.replaceAll("\\s*\\(.*\\)", "").trim();
+            items.add((d.delayMin >= 5 ? "🔴 " : d.delayMin >= 2 ? "🟠 " : "🟢 ") + n + ": " + d.liveMin + " min"
+                    + (d.delayMin >= 1 ? String.format(l, " (+%d)", d.delayMin) : ""));
         }
         List<String> incs = new ArrayList<>();
-        for (int i = 0; i < Math.min(2, inc.size()); i++) {
-            Traffic.Incident in = inc.get(i);
+        for (Traffic.Incident in : inc) {
+            if (!Inc.isRoad(in)) continue;
             incs.add(in.icon + " " + (in.road.isEmpty() ? "" : in.road + " ") + in.what
                     + (in.delayMin > 0 ? String.format(l, " (+%d min)", in.delayMin) : ""));
+            if (incs.size() == 3) break;
         }
         for (int ni = incs.size(); ni >= 0; ni--)
             for (int n = items.size(); n >= 0; n--)
                 for (int t = 1; t >= 0; t--) {
                     StringBuilder b = new StringBuilder(head);
-                    if (n > 0) b.append('\n').append(String.join(" · ", items.subList(0, n)));
-                    if (ni > 0) b.append('\n').append(String.join("\n", incs.subList(0, ni)));
-                    else if (n > 0 && inc.isEmpty()) b.append("\n✅ Sin incidencias en la zona");
-                    if (t == 1) b.append("\n#tráfico #Alcorcón");
+                    if (n > 0) b.append("\n\n⏱️ Tiempos de viaje\n").append(String.join("\n", items.subList(0, n)));
+                    if (ni > 0) b.append("\n\n⚠️ Incidencias\n").append(String.join("\n", incs.subList(0, ni)));
+                    else if (n > 0 && incs.isEmpty()) b.append("\n\n✅ Sin incidencias en carreteras");
+                    if (t == 1) b.append("\n\n#tráfico #Alcorcón");
                     if (xLength(b.toString()) <= 280) return b.toString();
                 }
         return head;
