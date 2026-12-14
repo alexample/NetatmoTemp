@@ -70,9 +70,17 @@ final class Wave {
             if (!dup) stas.add(s);
         }
         stas.sort((a, b) -> Double.compare(a.dist, b.dist));
+        // Orden de prueba: las 6 más cercanas y después las de redes que IRIS archiva siempre
+        // (IU, II: p. ej. IU.PAB en Toledo), y el resto. Sin datos (404) se pasa a la siguiente.
+        List<Sta> order = new ArrayList<>();
+        for (int i = 0; i < Math.min(6, stas.size()); i++) order.add(stas.get(i));
+        for (Sta s : stas) if (!order.contains(s) && (s.net.equals("IU") || s.net.equals("II"))) order.add(s);
+        for (Sta s : stas) if (!order.contains(s)) order.add(s);
+        stas = order;
         AppLog.add(c, "Forma de onda: " + stas.size() + " estaciones con datos abiertos a menos de 660 km");
         Exception last = null;
-        for (int i = 0; i < Math.min(5, stas.size()); i++) {
+        int tried = 0;
+        for (int i = 0; i < Math.min(14, stas.size()); i++) {
             Sta s = stas.get(i);
             // Ventana: desde 20 s antes hasta pasada la onda S (velocidad ~3,5 km/s) + 60 s.
             long t0 = q.timeUtc - 20_000L;
@@ -94,10 +102,14 @@ final class Wave {
                     return t;
                 } catch (Exception e) {
                     last = e;
+                    String m = String.valueOf(e.getMessage());
+                    if (m.contains("HTTP 404") || m.contains("HTTP 204") || m.contains("pocos datos") || m.contains("sin frecuencia")) { AppLog.add(c, "  " + s.net + "." + s.sta + String.format(Locale.US, " (%.0f km): sin datos", s.dist)); break; } // sin datos: siguiente estación
                 }
             }
+            tried++;
         }
-        throw last != null ? last : new Exception("ninguna estación con datos abiertos cerca");
+        throw new Exception("ninguna de las " + tried + " estaciones probadas tiene datos abiertos de ese momento"
+                + (last != null ? " (último error: " + last.getMessage() + ")" : ""));
     }
 
     static String iso(long ms) {
