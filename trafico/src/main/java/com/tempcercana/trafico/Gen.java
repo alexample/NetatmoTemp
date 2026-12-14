@@ -119,14 +119,20 @@ final class Gen {
                         d.lat = to[0];
                         d.lon = to[1];
                         Traffic.travel(key, at[0], at[1], d);
-                        AppLog.add(c, d.name + ": " + d.liveMin + " min (habitual " + d.usualMin + ")");
+                        try { Traffic.travelBack(key, at[0], at[1], d); } catch (Exception e) {
+                            AppLog.add(c, d.name + " (vuelta): " + e.getMessage());
+                        }
+                        AppLog.add(c, d.name + ": ida " + d.liveMin + " min (habitual " + d.usualMin + "), vuelta "
+                                + d.backMin + " min (habitual " + d.backUsual + ")");
                     } catch (Exception e) {
                         d.error = e.getMessage() == null ? "error" : e.getMessage();
                         AppLog.add(c, d.name + ": " + d.error);
                     }
                 }
                 try {
-                    inc = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 5)));
+                    // Solo incidencias de carreteras (autovías, autopistas, nacionales y autonómicas), no de calles.
+                    for (Traffic.Incident in : Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 5))))
+                        if (Inc.isRoad(in)) inc.add(in);
                     AppLog.add(c, "Incidencias: " + inc.size());
                 } catch (Exception e) {
                     AppLog.add(c, "Incidencias: " + e.getMessage());
@@ -213,12 +219,14 @@ final class Gen {
         List<Traffic.Dest> ok = new ArrayList<>();
         for (Traffic.Dest d : dests) if (d.liveMin >= 0) ok.add(d);
         List<Traffic.Dest> sorted = new ArrayList<>(ok);
-        sorted.sort((x, y) -> Integer.compare(y.delayMin >= 1 ? y.delayMin : 0, x.delayMin >= 1 ? x.delayMin : 0));
+        sorted.sort((x, y) -> Integer.compare(Math.max(y.delayMin, y.backDelay), Math.max(x.delayMin, x.backDelay)));
         List<String> items = new ArrayList<>();
         for (Traffic.Dest d : sorted) {
             String n = d.name.replaceAll("\\s*\\(.*\\)", "").trim();
-            items.add((d.delayMin >= 5 ? "🔴 " : d.delayMin >= 2 ? "🟠 " : "🟢 ") + n + ": " + d.liveMin + " min"
-                    + (d.delayMin >= 1 ? String.format(l, " (+%d)", d.delayMin) : ""));
+            int worst = Math.max(d.delayMin, d.backMin >= 0 ? d.backDelay : 0);
+            String back = d.backMin < 0 ? "" : " ↔ " + d.backMin + (d.backDelay >= 1 ? String.format(l, " (+%d)", d.backDelay) : "");
+            items.add((worst >= 5 ? "🔴 " : worst >= 2 ? "🟠 " : "🟢 ") + n + ": " + d.liveMin
+                    + (d.delayMin >= 1 ? String.format(l, " (+%d)", d.delayMin) : "") + back + " min");
         }
         List<String> incs = new ArrayList<>();
         for (Traffic.Incident in : inc) {
@@ -231,7 +239,7 @@ final class Gen {
             for (int n = items.size(); n >= 0; n--)
                 for (int t = 1; t >= 0; t--) {
                     StringBuilder b = new StringBuilder(head);
-                    if (n > 0) b.append("\n\n⏱️ Tiempos de viaje\n").append(String.join("\n", items.subList(0, n)));
+                    if (n > 0) b.append("\n\n⏱️ Tiempos (ida ↔ vuelta)\n").append(String.join("\n", items.subList(0, n)));
                     if (ni > 0) b.append("\n\n⚠️ Incidencias\n").append(String.join("\n", incs.subList(0, ni)));
                     else if (n > 0 && incs.isEmpty()) b.append("\n\n✅ Sin incidencias en carreteras");
                     if (t == 1) b.append("\n\n#tráfico #Alcorcón");

@@ -58,46 +58,62 @@ final class TrafficGif {
         int nd = dests.size();
         float rowH = (nd > 8 ? 34 : 40) * u, k = rowH / (40 * u);
         Paint name = text(Typeface.create("sans-serif", Typeface.NORMAL), 17 * u * Math.min(1, k + 0.05f), FG);
-        Paint mins = text(Typeface.create("sans-serif-light", Typeface.NORMAL), 24 * u * k, FG);
+        Paint mins = text(Typeface.create("sans-serif", Typeface.NORMAL), 21 * u * k, FG);
         mins.setTextAlign(Paint.Align.RIGHT);
         Paint badge = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 13 * u, GOOD);
         badge.setTextAlign(Paint.Align.RIGHT);
         Paint bgRow = new Paint(Paint.ANTI_ALIAS_FLAG);
         bgRow.setColor(ROW);
         if (nd == 0) c.drawText("Añade destinos en Ajustes", pad, hdr + 26 * u, text(Typeface.create("sans-serif", Typeface.NORMAL), 16 * u, SUB));
+        // Columnas: IDA y VUELTA; los minutos cambian de color con el retraso (verde, naranja, rojo).
+        float colV = w - pad, colI = w - pad - 120 * u;
+        Paint head = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 11 * u, DIM);
+        head.setLetterSpacing(0.12f);
+        head.setTextAlign(Paint.Align.RIGHT);
+        c.drawText("IDA", colI, hdr - 4 * u, head);
+        c.drawText("VUELTA", colV, hdr - 4 * u, head);
         for (int i = 0; i < nd; i++) {
             Traffic.Dest d = dests.get(i);
             float y = hdr + i * rowH, base = y + rowH * 0.65f;
             if (i % 2 == 0) c.drawRoundRect(new RectF(pad - 8 * u, y + 2 * u, w - pad + 8 * u, y + rowH - 2 * u), 8 * u, 8 * u, bgRow);
-            c.drawText(ellipsize(d.name, name, w - 2 * pad - 200 * u), pad, base, name);
-            if (d.liveMin < 0) {
-                badge.setColor(DIM);
-                c.drawText("sin dato", w - pad, base, badge);
-                continue;
-            }
-            int col = d.delayMin >= 5 ? BAD : d.delayMin >= 2 ? WARN : GOOD;
-            String bs = d.delayMin >= 1 ? String.format(l, "+%d min", d.delayMin) : "normal";
-            badge.setColor(col);
-            float bw = badge.measureText(bs);
-            c.drawText(bs, w - pad, base, badge);
-            mins.setColor(d.delayMin >= 5 ? BAD : FG);
-            c.drawText(d.liveMin + " min", w - pad - bw - 14 * u, base + 2 * u, mins);
+            c.drawText(ellipsize(d.name, name, w - 2 * pad - 250 * u), pad, base, name);
+            cell(c, d.liveMin, d.delayMin, colI, base, mins, badge, u, l);
+            cell(c, d.backMin, d.backDelay, colV, base, mins, badge, u, l);
         }
         footer(c, note, w, h, u);
         return b;
+    }
+
+    /** Una celda "12 min +5" alineada a la derecha en x: color por retraso. */
+    private static void cell(Canvas c, int min, int delay, float x, float base, Paint mins, Paint badge, float u, Locale l) {
+        if (min < 0) {
+            badge.setColor(DIM);
+            c.drawText("sin dato", x, base, badge);
+            return;
+        }
+        int col = delay >= 5 ? BAD : delay >= 2 ? WARN : GOOD;
+        String bs = delay >= 1 ? String.format(l, "+%d", delay) : "";
+        float bw = 0;
+        if (!bs.isEmpty()) {
+            badge.setColor(col);
+            c.drawText(bs, x, base, badge);
+            bw = badge.measureText(bs) + 6 * u;
+        }
+        mins.setColor(delay >= 2 ? col : FG); // los minutos se tiñen cuando el retraso es notable
+        c.drawText(min + " min", x - bw, base + 2 * u, mins);
     }
 
     /** Página de incidencias cercanas (hasta 6). */
     static Bitmap incidents(String where, List<Traffic.Incident> inc, String note, int w, int h) {
         float u = w / 600f;
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = header(b, where, "⚠️ Incidencias cercanas", u);
+        Canvas c = header(b, where, "⚠️ Incidencias en carreteras", u);
         Locale l = new Locale("es", "ES");
         float pad = 24 * u, hdr = 70 * u, incH = 40 * u;
         int ni = Math.min(6, inc.size());
         Paint iw = text(Typeface.create("sans-serif-medium", Typeface.NORMAL), 16 * u, FG);
         Paint id = text(Typeface.create("sans-serif", Typeface.NORMAL), 12 * u, SUB);
-        if (ni == 0) c.drawText("Sin incidencias en la zona ✅", pad, hdr + 30 * u, text(Typeface.create("sans-serif", Typeface.NORMAL), 18 * u, GOOD));
+        if (ni == 0) c.drawText("Sin incidencias en las carreteras cercanas ✅", pad, hdr + 30 * u, text(Typeface.create("sans-serif", Typeface.NORMAL), 18 * u, GOOD));
         for (int i = 0; i < ni; i++) {
             Traffic.Incident in = inc.get(i);
             float y = hdr + i * incH;

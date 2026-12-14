@@ -30,6 +30,7 @@ final class Traffic {
         String name = "", where = "";
         double lat = Double.NaN, lon = Double.NaN;
         int liveMin = -1, usualMin = -1, delayMin = 0;
+        int backMin = -1, backUsual = -1, backDelay = 0; // vuelta: del destino al punto de salida
         String error = "";
     }
 
@@ -170,17 +171,34 @@ final class Traffic {
 
     /** Tiempo de viaje con el tráfico de ahora y el habitual a esta hora (minutos). */
     static void travel(String key, double fLat, double fLon, Dest d) throws Exception {
+        int[] r = route(key, fLat, fLon, d.lat, d.lon);
+        d.liveMin = r[0];
+        d.usualMin = r[1];
+        d.delayMin = r[2];
+    }
+
+    /** Vuelta: del destino al punto de salida. */
+    static void travelBack(String key, double fLat, double fLon, Dest d) throws Exception {
+        int[] r = route(key, d.lat, d.lon, fLat, fLon);
+        d.backMin = r[0];
+        d.backUsual = r[1];
+        d.backDelay = r[2];
+    }
+
+    /** {minutos ahora, minutos habituales a esta hora, retraso}. */
+    private static int[] route(String key, double aLat, double aLon, double bLat, double bLon) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.tomtom.com/routing/1/calculateRoute/%.6f,%.6f:%.6f,%.6f/json?key=%s"
                         + "&traffic=true&travelMode=car&routeType=fastest&computeTravelTimeFor=all",
-                fLat, fLon, d.lat, d.lon, URLEncoder.encode(key, "UTF-8"));
+                aLat, aLon, bLat, bLon, URLEncoder.encode(key, "UTF-8"));
         JSONObject sum = new JSONObject(get(url)).getJSONArray("routes").getJSONObject(0).getJSONObject("summary");
         int live = sum.optInt("liveTrafficIncidentsTravelTimeInSeconds", sum.optInt("travelTimeInSeconds", -1));
         int usual = sum.optInt("historicTrafficTravelTimeInSeconds", sum.optInt("noTrafficTravelTimeInSeconds", -1));
-        d.liveMin = live < 0 ? -1 : Math.max(1, Math.round(live / 60f));
-        d.usualMin = usual < 0 ? -1 : Math.max(1, Math.round(usual / 60f));
+        int liveMin = live < 0 ? -1 : Math.max(1, Math.round(live / 60f));
+        int usualMin = usual < 0 ? -1 : Math.max(1, Math.round(usual / 60f));
         int delay = sum.optInt("trafficDelayInSeconds", Math.max(0, live - usual));
-        d.delayMin = d.usualMin > 0 ? Math.max(0, d.liveMin - d.usualMin) : Math.round(delay / 60f);
+        int delayMin = usualMin > 0 ? Math.max(0, liveMin - usualMin) : Math.round(delay / 60f);
+        return new int[]{liveMin, usualMin, delayMin};
     }
 
     /** Incidencias en un recuadro de ~r km alrededor de (lat, lon), las más importantes primero. */
