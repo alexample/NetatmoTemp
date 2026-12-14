@@ -30,6 +30,16 @@ final class Inc {
     private static final Pattern ROAD = Pattern.compile("(?i)^(AP|A|R|N|E|M|C|CM|CL)-?\\d+.*");
     private static final Object LOCK = new Object();
 
+    /** Importante: accidente, corte, carril cortado, vehículo averiado o retención con 5 min o más de retraso. */
+    static boolean important(Traffic.Incident i) {
+        switch (i.icon) {
+            case "💥": case "⛔": case "🚙": return true;
+            case "🚧": return i.what.toLowerCase(Locale.ROOT).contains("cerrad") || i.what.toLowerCase(Locale.ROOT).contains("cortad")
+                    || i.delayMin >= 5;
+            default: return i.delayMin >= 5 || i.magnitude >= 3;
+        }
+    }
+
     static boolean isRoad(Traffic.Incident i) {
         return i.road != null && ROAD.matcher(i.road.trim()).matches();
     }
@@ -42,6 +52,8 @@ final class Inc {
             double[] at = Traffic.locate(c, p.getString("ref", Gen.DEFAULT_REF));
             List<Traffic.Incident> all = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 5)));
             // Incidencias ya vistas (se olvidan a las 24 h).
+            if (!p.getBoolean("seen_v2", false)) // claves nuevas: se vuelve a tomar la situación actual como base
+                p.edit().putString("seen", "{}").putBoolean("seen_init", false).putBoolean("seen_v2", true).apply();
             JSONObject seen = new JSONObject(p.getString("seen", "{}"));
             boolean baseline = !p.getBoolean("seen_init", false);
             long now = System.currentTimeMillis();
@@ -51,11 +63,16 @@ final class Inc {
             }
             List<Traffic.Incident> fresh = new ArrayList<>();
             int roads = 0;
+            boolean onlyMajor = p.getBoolean("inc_major", true);
             for (Traffic.Incident i : all) {
                 if (!isRoad(i)) continue;
+                if (onlyMajor && !important(i)) continue;
                 roads++;
-                if (!seen.has(i.id)) { fresh.add(i); seen.put(i.id, now); }
-                else seen.put(i.id, now);
+                // Clave estable (carretera + tipo + tramo): TomTom cambia a veces el identificador de
+                // una misma incidencia; así no se repite el aviso mientras siga activa.
+                String k = i.road + "|" + i.icon + "|" + i.where;
+                if (!seen.has(k)) { fresh.add(i); }
+                seen.put(k, now);
             }
             p.edit().putString("seen", seen.toString()).putBoolean("seen_init", true)
                     .putLong("watch_last", now).apply();
@@ -65,7 +82,7 @@ final class Inc {
                 return m;
             }
             if (fresh.isEmpty()) {
-                String m = "Vigilancia: sin incidencias nuevas (" + roads + " en carreteras, " + all.size() + " en total)";
+                String m = "Vigilancia: sin incidencias nuevas (" + roads + (onlyMajor ? " importantes" : "") + " en carreteras, " + all.size() + " en total)";
                 AppLog.add(c, m);
                 return m;
             }

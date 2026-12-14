@@ -25,7 +25,7 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private EditText key, ref, tag, dests, cams, shots, every, incKm, times, mapCenter, mapZoom;
-    private CheckBox enabled, watch;
+    private CheckBox enabled, watch, major;
     private TextView status, log;
     private android.widget.ImageView preview;
     private long shownOk = -1;
@@ -96,6 +96,10 @@ public class MainActivity extends Activity {
                 + "se escribe " + Inc.GIF + " e " + Inc.TXT + " (y el texto va al portapapeles)");
         watch.setChecked(p.getBoolean("watch", true));
         root.addView(watch);
+        major = new CheckBox(this);
+        major.setText("Solo incidencias importantes (accidentes, cortes, averías y retenciones de 5 min o más)");
+        major.setChecked(p.getBoolean("inc_major", true));
+        root.addView(major);
         Button watchNow = new Button(this);
         watchNow.setText("Comprobar incidencias ahora");
         watchNow.setOnClickListener(v -> { save(); Sched.watchNow(this); Toast.makeText(this, "Comprobando…", Toast.LENGTH_SHORT).show(); });
@@ -240,6 +244,7 @@ public class MainActivity extends Activity {
         try { e.putInt("map_zoom", Math.max(10, Math.min(16, Integer.parseInt(mapZoom.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.putBoolean("watch", watch.isChecked());
+        e.putBoolean("inc_major", major.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();
     }

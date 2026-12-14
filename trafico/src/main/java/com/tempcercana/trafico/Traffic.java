@@ -42,7 +42,34 @@ final class Traffic {
 
     // ---------- HTTP ----------
 
+    private static final Object TT_LOCK = new Object();
+    private static long ttLast = 0;
+
+    /**
+     * TomTom (plan gratuito) admite pocas consultas por segundo: se espacian 400 ms y, si responde
+     * 429 (demasiadas consultas), se espera y se reintenta hasta 3 veces.
+     */
     static byte[] getBytes(String url) throws Exception {
+        if (!url.contains("api.tomtom.com")) return getBytesOnce(url);
+        for (int attempt = 0; ; attempt++) {
+            synchronized (TT_LOCK) {
+                long wait = ttLast + 400 - System.currentTimeMillis();
+                if (wait > 0) Thread.sleep(wait);
+                ttLast = System.currentTimeMillis();
+            }
+            try {
+                return getBytesOnce(url);
+            } catch (Exception e) {
+                if (attempt < 3 && String.valueOf(e.getMessage()).startsWith("HTTP 429")) {
+                    Thread.sleep(2000L * (attempt + 1));
+                    continue;
+                }
+                throw e;
+            }
+        }
+    }
+
+    private static byte[] getBytesOnce(String url) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(20000);
         con.setReadTimeout(40000);
