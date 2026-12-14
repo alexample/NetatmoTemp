@@ -33,6 +33,7 @@ final class Quakes {
         double lat, lon, mag, depth = Double.NaN;
         long timeUtc = 0; // ms, si se conoce (de EMSC)
         String magType = "";
+        boolean world, tsunami; // fuera de España (USGS) / USGS marca posible tsunami
     }
 
     static byte[] getBytes(String url) throws Exception {
@@ -99,12 +100,40 @@ final class Quakes {
         return out;
     }
 
+    /** Terremotos de todo el mundo del último día (USGS) de magnitud mínima dada. */
+    static List<Quake> usgs(double minMag) throws Exception {
+        JSONArray fs = new JSONObject(get("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson"))
+                .optJSONArray("features");
+        List<Quake> out = new ArrayList<>();
+        if (fs == null) return out;
+        for (int i = 0; i < fs.length(); i++) {
+            JSONObject f = fs.getJSONObject(i), pr = f.optJSONObject("properties");
+            JSONArray co = f.optJSONObject("geometry") == null ? null : f.getJSONObject("geometry").optJSONArray("coordinates");
+            if (pr == null || co == null || co.length() < 2) continue;
+            Quake q = new Quake();
+            q.mag = pr.optDouble("mag", 0);
+            if (q.mag < minMag - 1e-6) continue;
+            q.id = "usgs:" + f.optString("id", pr.optString("code", ""));
+            q.world = true;
+            q.place = pr.optString("place", "");
+            q.timeUtc = pr.optLong("time", 0);
+            q.tsunami = pr.optInt("tsunami", 0) == 1;
+            q.magType = pr.optString("magType", "");
+            q.lon = co.optDouble(0);
+            q.lat = co.optDouble(1);
+            q.depth = co.length() > 2 ? co.optDouble(2, Double.NaN) : Double.NaN;
+            out.add(q);
+        }
+        return out;
+    }
+
     /** ¿En España o en su mar cercano? Fuera los que el IGN marca en otro país (.ARG, .MAR, .POR…). */
     static boolean inSpain(Quake q) {
         String p = q.place.toUpperCase(Locale.ROOT);
         if (p.matches(".*\\.(ARG|MAR|POR|FRA|AND|TUN|ARGELIA|MARRUECOS|PORTUGAL|FRANCIA)$")) return false;
         if (p.contains("ARGELIA") || p.contains("MARRUECOS") || p.contains("PORTUGAL") || p.contains("FRANCIA")
-                || p.contains("ANDORRA") || p.contains("AZORES") || p.contains("MADEIRA")) return false;
+                || p.contains("ANDORRA") || p.contains("AZORES") || p.contains("MADEIRA")
+                || p.contains("MOROCCO") || p.contains("ALGERIA") || p.contains("FRANCE") || p.contains("TUNISIA")) return false;
         if (p.matches(".*\\.[A-ZÑ]{1,2}$")) return true; // provincia española (.MU, .GR, .TF…)
         boolean pen = q.lat >= 35.0 && q.lat <= 44.5 && q.lon >= -10.5 && q.lon <= 5.0;
         boolean can = q.lat >= 27.0 && q.lat <= 30.0 && q.lon >= -19.0 && q.lon <= -12.5;
@@ -239,8 +268,8 @@ final class Quakes {
 
     /** Mapa que abarca el recuadro dado (el mayor zoom en que cabe). */
     static MapImg mapBox(double latMin, double latMax, double lonMin, double lonMax, int w, int h) {
-        int z = 3;
-        for (int k = 9; k >= 3; k--) {
+        int z = 1;
+        for (int k = 9; k >= 1; k--) {
             if (tx(lonMax, k) - tx(lonMin, k) <= w && ty(latMin, k) - ty(latMax, k) <= h) { z = k; break; }
         }
         return map((latMin + latMax) / 2, (lonMin + lonMax) / 2, z, w, h);

@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private EditText minMag, every;
+    private EditText minMag, every, worldMin;
     private CheckBox enabled;
     private TextView status, log;
     private ImageView preview;
@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
 
         TextView intro = new TextView(this);
         intro.setText(Html.fromHtml("<b>Terremotos España</b><br>Cada pocos minutos mira el canal del Instituto Geográfico "
-                + "Nacional. Si hay un terremoto nuevo en España de la magnitud elegida o más, genera un GIF con el mapa "
+                + "Nacional (y USGS para todo el mundo). Si hay un terremoto nuevo en España de la magnitud elegida o más, o uno fuerte (5,5 o más) en cualquier parte del mundo, genera un GIF con el mapa "
                 + "del epicentro, el mapa de España, profundidad, efectos probables y una gráfica de la actividad reciente. "
                 + "Se guarda en Descargas/NetatmoTemp/" + Check.GIF + " y el texto en " + Check.TXT + " (también al portapapeles).",
                 Html.FROM_HTML_MODE_COMPACT));
@@ -63,6 +63,8 @@ public class MainActivity extends Activity {
 
         minMag = field(root, "Magnitud mínima", String.valueOf(p.getFloat("min_mag", 2.5f)));
         minMag.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        worldMin = field(root, "Fuera de España: avisar desde magnitud", String.valueOf(p.getFloat("world_min", 5.5f)));
+        worldMin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         every = field(root, "Comprobar cada (minutos, 5 o más)", String.valueOf(p.getInt("every_min", 10)));
         every.setInputType(InputType.TYPE_CLASS_NUMBER);
         enabled = new CheckBox(this);
@@ -153,7 +155,7 @@ public class MainActivity extends Activity {
         TextView ver = new TextView(this);
         ver.setPadding(0, pad, 0, 0);
         try { ver.setText("Versión " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName
-                + " · Datos: IGN, EMSC · Mapas: © colaboradores de OpenStreetMap"); } catch (Exception ignored) {}
+                + " · Datos: IGN, EMSC, USGS · Mapas: © colaboradores de OpenStreetMap"); } catch (Exception ignored) {}
         root.addView(ver);
 
         ScrollView sv = new ScrollView(this);
@@ -175,6 +177,7 @@ public class MainActivity extends Activity {
     private void save() {
         SharedPreferences.Editor e = Check.prefs(this).edit();
         try { e.putFloat("min_mag", Math.max(0f, Float.parseFloat(minMag.getText().toString().trim().replace(',', '.')))); } catch (Exception ignored) {}
+        try { e.putFloat("world_min", Math.max(4.5f, Float.parseFloat(worldMin.getText().toString().trim().replace(',', '.')))); } catch (Exception ignored) {}
         try { e.putInt("every_min", Math.max(5, Integer.parseInt(every.getText().toString().trim()))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.apply();

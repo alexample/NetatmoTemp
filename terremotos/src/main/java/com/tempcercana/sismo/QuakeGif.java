@@ -62,6 +62,20 @@ final class QuakeGif {
     }
 
     /** "SW LORCA.MU" → "Suroeste de Lorca (Murcia)"; "GOLFO DE CÁDIZ" → "Golfo de Cádiz". */
+    /** USGS: "112 km SW of Lima, Peru" → "a 112 km al suroeste de Lima, Peru". */
+    static String worldPlace(String p) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)\\s*km\\s+([NSEW]{1,3})\\s+of\\s+(.*)$").matcher(p.trim());
+        if (m.find()) {
+            String dir = DIR.getOrDefault(m.group(2), m.group(2)).toLowerCase(ES);
+            return "a " + m.group(1) + " km al " + dir + " de " + m.group(3);
+        }
+        return p.replace(" region", "").trim();
+    }
+
+    static String place(Quakes.Quake q) {
+        return q.world ? worldPlace(q.place) : place(q.place);
+    }
+
     static String place(String ign) {
         String s = ign.trim();
         String prov = "";
@@ -189,17 +203,18 @@ final class QuakeGif {
         mg.setTextAlign(Paint.Align.RIGHT);
         c.drawText(String.format(ES, "Magnitud %.1f", q.mag), W - pad, y0 + 32, mg);
         // Lugar, hora y profundidad.
-        c.drawText(ellipsize("📍 " + place(q.place), text(med, 22, FG), W - 2 * pad), pad, y0 + 80, text(med, 22, FG));
+        c.drawText(ellipsize("📍 " + place(q), text(med, 22, FG), W - 2 * pad), pad, y0 + 80, text(med, 22, FG));
         String dep = Double.isNaN(q.depth) ? "Profundidad: sin dato" : String.format(ES, "Profundidad: %.0f km (%s)", q.depth, depthClass(q.depth));
         Paint sub = text(reg, 16, SUB);
         c.drawText("🕒 " + when(q) + (q.timeUtc > 0 ? " (hora peninsular)" : ""), pad, y0 + 108, sub);
         c.drawText("📏 " + dep, pad, y0 + 132, sub);
         // Efectos probables.
         Paint ef = text(reg, 16, FG);
-        List<String> lines = wrap("⚠️ " + effects(q.mag, q.depth), ef, W - 2 * pad);
+        String efTxt = (q.tsunami ? "🌊 Posible tsunami según USGS: consulta fuentes oficiales. " : "") + "⚠️ " + effects(q.mag, q.depth);
+        List<String> lines = wrap(efTxt, ef, W - 2 * pad);
         for (int i = 0; i < Math.min(3, lines.size()); i++) c.drawText(lines.get(i), pad, y0 + 164 + i * 22, ef);
         Paint foot = text(reg, 11, DIM);
-        c.drawText(ellipsize(String.format(ES, "%.3f, %.3f · Fuente: IGN / EMSC · efectos orientativos", q.lat, q.lon), foot, W - 2 * pad),
+        c.drawText(ellipsize(String.format(ES, "%.3f, %.3f · Fuente: %s · efectos orientativos", q.lat, q.lon, q.world ? "USGS" : "IGN / EMSC"), foot, W - 2 * pad),
                 pad, y0 + CARD_H - 10, foot);
         return b;
     }
@@ -257,7 +272,7 @@ final class QuakeGif {
         c.drawCircle(x, y, (float) (3 + q.mag * 2), dot);
         Paint lab = text(med, 14, FG);
         lab.setTextAlign(x > W / 2f ? Paint.Align.RIGHT : Paint.Align.LEFT);
-        c.drawText(String.format(ES, "M %.1f · %s", q.mag, place(q.place)), x + (x > W / 2f ? -16 : 16), y - 12, lab);
+        c.drawText(String.format(ES, "M %.1f · %s", q.mag, place(q)), x + (x > W / 2f ? -16 : 16), y - 12, lab);
         Paint info = text(reg, 15, SUB);
         c.drawText(String.format(ES, "%d terremotos de magnitud 1,5 o más en la zona · eje vertical: magnitud", n), pad, h - 48, info);
         Paint foot = text(reg, 11, DIM);
@@ -266,11 +281,13 @@ final class QuakeGif {
     }
 
     static String tweet(Quakes.Quake q) {
-        String head = String.format(ES, "🌍 Terremoto de magnitud %.1f en %s", q.mag, place(q.place));
+        String pl = place(q);
+        String head = String.format(ES, "🌍 Terremoto de magnitud %.1f %s%s", q.mag, q.world && pl.startsWith("a ") ? "" : "en ", pl);
         String t = "🕒 " + when(q);
         String d = Double.isNaN(q.depth) ? "" : String.format(ES, "📏 Profundidad: %.0f km (%s)", q.depth, depthClass(q.depth));
         String e = "⚠️ Efectos probables: " + shortEffects(q.mag, q.depth);
-        String tags = "Fuente: IGN #terremoto #sismo";
+        if (q.tsunami) e = "🌊 USGS indica posible tsunami: consulta fuentes oficiales\n" + e;
+        String tags = q.world ? "Fuente: USGS #terremoto #sismo" : "Fuente: IGN #terremoto #sismo";
         String[][] tries = {{head, t, d, e, tags}, {head, t, d, e, ""}, {head, t, d, "", ""}, {head, t, "", "", ""}};
         for (String[] tr : tries) {
             StringBuilder b = new StringBuilder();

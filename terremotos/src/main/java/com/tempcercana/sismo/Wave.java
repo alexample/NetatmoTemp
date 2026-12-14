@@ -197,7 +197,7 @@ final class Wave {
         float pad = 22;
         Paint cap = QuakeGif.text(med, 14, QuakeGif.SUB);
         cap.setLetterSpacing(0.1f);
-        c.drawText(String.format(es, "SISMOGRAMA · M %.1f · %s", q.mag, QuakeGif.place(q.place)).toUpperCase(es), pad, 34, cap);
+        c.drawText(String.format(es, "SISMOGRAMA · M %.1f · %s", q.mag, QuakeGif.place(q)).toUpperCase(es), pad, 34, cap);
         c.drawText("〰️ Forma de onda", pad, 66, QuakeGif.text(med, 26, QuakeGif.FG));
         float gx0 = pad, gx1 = w - pad, gy0 = 110, gy1 = h - 110, mid = (gy0 + gy1) / 2;
         double dur = t.data.length / t.sps;
