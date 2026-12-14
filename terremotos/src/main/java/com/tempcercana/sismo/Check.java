@@ -77,6 +77,14 @@ final class Check {
                 if (r.contains("ALGERIA") || r.contains("MOROCCO") || r.contains("PORTUGAL") || r.contains("FRANCE")) continue;
                 zone.add(e);
             }
+            // Forma de onda real de la estación sísmica abierta más cercana (si la hay).
+            if (p.getBoolean("wave", true)) {
+                try {
+                    pages.add(Wave.page(Wave.fetch(c, q), q));
+                } catch (Exception e) {
+                    AppLog.add(c, "Forma de onda no disponible: " + e.getMessage());
+                }
+            }
             if (!zone.isEmpty()) pages.add(QuakeGif.chart(zone, q, 30));
             byte[] gif = GifWriter.encodeFlat(pages, 500);
             try (java.io.FileOutputStream os = new java.io.FileOutputStream(new java.io.File(c.getFilesDir(), "ultimo.gif"))) {
