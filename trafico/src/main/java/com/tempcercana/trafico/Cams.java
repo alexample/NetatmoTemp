@@ -90,6 +90,11 @@ final class Cams {
 
     /** La cámara más cercana a (lat, lon) a menos de maxM metros, preferiblemente de la misma carretera. */
     static Cam nearest(Context c, double lat, double lon, String road, float maxM) throws Exception {
+        return nearest(c, lat, lon, road, maxM, false);
+    }
+
+    /** sameRoad: solo cámaras de esa misma carretera (para no publicar la imagen de otra vía). */
+    static Cam nearest(Context c, double lat, double lon, String road, float maxM, boolean sameRoad) throws Exception {
         float[] d = new float[1];
         Cam best = null;
         float bestScore = Float.MAX_VALUE;
@@ -98,6 +103,7 @@ final class Cams {
             Location.distanceBetween(lat, lon, cam.lat, cam.lon, d);
             if (d[0] > maxM) continue;
             boolean same = !r.isEmpty() && cam.road.replace("-", "").equals(r);
+            if (sameRoad && !same) continue;
             float score = d[0] * (same ? 0.5f : 1f);
             if (score < bestScore) { bestScore = score; best = cam; best.distM = d[0]; }
         }

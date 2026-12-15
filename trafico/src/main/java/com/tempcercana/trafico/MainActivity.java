@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private EditText key, ref, tag, dests, cams, shots, every, incKm, times, mapCenter, mapZoom;
+    private EditText key, ref, tag, dests, cams, shots, every, incKm, times, mapCenter, mapZoom, roads;
     private CheckBox enabled, watch, major;
     private TextView status, log;
     private android.widget.ImageView preview;
@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         Gen.migrate(this);
         Gen.migrate3(this);
+        Gen.migrate5(this);
         SharedPreferences p = Gen.prefs(this);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout root = new LinearLayout(this);
@@ -80,8 +81,10 @@ public class MainActivity extends Activity {
         shots.setInputType(InputType.TYPE_CLASS_NUMBER);
         every = field(root, "Segundos entre capturas (10-600; 240 = 4 min)", String.valueOf(p.getInt("every_s", 240)));
         every.setInputType(InputType.TYPE_CLASS_NUMBER);
-        incKm = field(root, "Radio de incidencias en km", String.valueOf(p.getInt("inc_km", 5)));
+        incKm = field(root, "Radio de incidencias en km (12 llega a la M-40)", String.valueOf(p.getInt("inc_km", 12)));
         incKm.setInputType(InputType.TYPE_CLASS_NUMBER);
+        roads = field(root, "Carreteras vigiladas (separadas por comas; vacío = todas). Solo se publican incidencias con retraso",
+                p.getString("roads", Inc.DEFAULT_ROADS));
         mapCenter = field(root, "Centro del mapa: dirección o coordenadas (por defecto IKEA Alcorcón)",
                 p.getString("map_center", Gen.DEFAULT_MAP_CENTER));
         mapZoom = field(root, "Zoom del mapa (10 = muy lejos … 16 = muy cerca)", String.valueOf(p.getInt("map_zoom", 14)));
@@ -244,6 +247,7 @@ public class MainActivity extends Activity {
         try { e.putInt("map_zoom", Math.max(10, Math.min(16, Integer.parseInt(mapZoom.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.putBoolean("watch", watch.isChecked());
+        e.putString("roads", roads.getText().toString().trim());
         e.putBoolean("inc_major", major.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();

@@ -40,6 +40,26 @@ final class Inc {
         }
     }
 
+    static final String DEFAULT_ROADS = "A-5, M-40, M-50, R-5, M-506, M-406, M-501, M-503, M-45, M-30";
+
+    private static String norm(String r) {
+        return r == null ? "" : r.replace("-", "").replace(" ", "").toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * ¿Se publica? Carretera de la lista vigilada (o cualquier carretera si la lista está vacía) y
+     * con retraso (TomTom estima minutos perdidos).
+     */
+    static boolean publishable(android.content.SharedPreferences p, Traffic.Incident i) {
+        if (!isRoad(i)) return false;
+        if (i.delayMin < 1) return false;
+        String list = p.getString("roads", DEFAULT_ROADS).trim();
+        if (list.isEmpty()) return true;
+        String r = norm(i.road);
+        for (String s : list.split("[,;\\s]+")) if (!s.isEmpty() && norm(s).equals(r)) return true;
+        return false;
+    }
+
     static boolean isRoad(Traffic.Incident i) {
         return i.road != null && ROAD.matcher(i.road.trim()).matches();
     }
@@ -50,7 +70,7 @@ final class Inc {
             String key = p.getString("tomtom_key", "").trim();
             if (key.isEmpty()) throw new Exception("Vigilancia: falta la clave de TomTom");
             double[] at = Traffic.locate(c, p.getString("ref", Gen.DEFAULT_REF));
-            List<Traffic.Incident> all = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 5)));
+            List<Traffic.Incident> all = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 12)));
             // Incidencias ya vistas (se olvidan a las 24 h).
             if (!p.getBoolean("seen_v2", false)) // claves nuevas: se vuelve a tomar la situación actual como base
                 p.edit().putString("seen", "{}").putBoolean("seen_init", false).putBoolean("seen_v2", true).apply();
@@ -65,7 +85,7 @@ final class Inc {
             int roads = 0;
             boolean onlyMajor = p.getBoolean("inc_major", true);
             for (Traffic.Incident i : all) {
-                if (!isRoad(i)) continue;
+                if (!publishable(p, i)) continue;
                 if (onlyMajor && !important(i)) continue;
                 roads++;
                 // Clave estable (carretera + tipo + tramo): TomTom cambia a veces el identificador de
@@ -102,7 +122,7 @@ final class Inc {
                 pages.add(page(i, map, tag, n + 1, Math.min(4, fresh.size()), 600));
                 // Si hay una cámara de la DGT cerca (menos de 3 km), su imagen en otra página.
                 try {
-                    Cams.Cam cam = Cams.nearest(c, Double.isNaN(i.lat) ? at[0] : i.lat, Double.isNaN(i.lon) ? at[1] : i.lon, i.road, 3000);
+                    Cams.Cam cam = Cams.nearest(c, Double.isNaN(i.lat) ? at[0] : i.lat, Double.isNaN(i.lon) ? at[1] : i.lon, i.road, 3000, true);
                     if (cam != null) {
                         android.graphics.Bitmap shot = Traffic.camera(cam.img, 600, 300);
                         String lab = "📷 Cámara DGT " + (cam.road.isEmpty() ? "" : cam.road + " ") + (cam.km.isEmpty() ? "" : "km " + cam.km + " ")
@@ -111,7 +131,7 @@ final class Inc {
                         pages.add(page(i, TrafficGif.label(shot, lab), tag, n + 1, Math.min(4, fresh.size()), 600));
                         AppLog.add(c, "Cámara para la incidencia: " + cam.id + " (" + cam.road + ") a " + Math.round(cam.distM) + " m");
                     } else {
-                        AppLog.add(c, "Sin cámara de la DGT a menos de 3 km de la incidencia");
+                        AppLog.add(c, "Sin cámara de la DGT de la " + i.road + " a menos de 3 km de la incidencia");
                     }
                 } catch (Exception e) {
                     AppLog.add(c, "Cámara de la incidencia: " + e.getMessage());
