@@ -111,7 +111,7 @@ final class Check {
             });
             p.edit().putString("last_text", txt).putLong("last_ok", now).apply();
             if (!force) notify(c, fresh > 0 ? "Aviso de Renfe en la " + line : "Retrasos en la " + line,
-                    fresh > 0 ? alerts.get(0).text : late + " trenes con retraso por " + targets + " (máx. " + maxMin + " min)");
+                    fresh > 0 ? alerts.get(0).full() : late + " trenes con retraso por " + targets + " (máx. " + maxMin + " min)");
             String m = (fresh > 0 ? fresh + " aviso(s) nuevo(s); " : "") + (delayNews ? "retrasos; " : "")
                     + "GIF y texto guardados en Descargas/NetatmoTemp/" + GIF;
             AppLog.add(c, m);

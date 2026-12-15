@@ -2,6 +2,7 @@ name: Compilar APK
 
 on:
   push:
+    paths-ignore: ['web/**', '.github/workflows/web.yml']
   workflow_dispatch:
 
 permissions:

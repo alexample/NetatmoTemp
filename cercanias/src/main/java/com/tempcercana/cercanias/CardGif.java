@@ -92,7 +92,7 @@ final class CardGif {
             y += 26;
             Paint at = text(reg, 15, FG);
             for (Renfe.Alert a : alerts) {
-                for (String l : wrap(a.text, at, W - 2 * pad)) {
+                for (String l : wrap(a.full(), at, W - 2 * pad)) {
                     if (y > H - 200) break;
                     c.drawText(l, pad, y, at);
                     y += 21;
@@ -166,7 +166,7 @@ final class CardGif {
         if (!alerts.isEmpty()) {
             Paint at = text(reg, 14, FG);
             for (Renfe.Alert a : alerts) {
-                for (String l : wrap("📢 " + a.text, at, W - 2 * pad)) {
+                for (String l : wrap("📢 " + a.full(), at, W - 2 * pad)) {
                     if (y > 230) break;
                     c.drawText(l, pad, y, at);
                     y += 19;
@@ -231,7 +231,10 @@ final class CardGif {
                     }
                     if (!items.isEmpty()) b.append("\n🚉 ").append(s).append(": ").append(String.join(" · ", items));
                 }
-                for (Renfe.Alert a : alerts) b.append("\n⚠️ ").append(a.text.length() > cut ? a.text.substring(0, cut).trim() + "…" : a.text);
+                for (Renfe.Alert a : alerts) {
+                    String k = a.kind();
+                    b.append("\n⚠️ ").append(k.isEmpty() ? "" : k + ": ").append(a.text.length() > cut ? a.text.substring(0, cut).trim() + "…" : a.text);
+                }
                 if (b.toString().equals(head)) b.append("\n✅ Trenes a su hora");
                 b.append("\n#CercaníasMadrid #").append(L.replace("-", "")).append(" #Alcorcón");
                 if (xLength(b.toString()) <= 280) return b.toString();
@@ -255,7 +258,8 @@ final class CardGif {
             StringBuilder b = new StringBuilder(head);
             for (Renfe.Alert a : alerts) {
                 String t = a.text.length() > cut ? a.text.substring(0, cut).trim() + "…" : a.text;
-                b.append("\n⚠️ ").append(t);
+                String k = a.kind();
+                b.append("\n⚠️ ").append(k.isEmpty() ? "" : k + ": ").append(t);
             }
             if (!delays.isEmpty()) b.append("\n").append(delays);
             b.append("\n#CercaníasMadrid #").append(L.replace("-", ""));

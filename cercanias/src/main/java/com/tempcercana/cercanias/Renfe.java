@@ -23,8 +23,20 @@ final class Renfe {
     static final String TRIPS = "https://gtfsrt.renfe.com/trip_updates.json";
 
     static final class Alert {
-        String id = "", text = "";
+        String id = "", text = "", cause = "", effect = "";
         long start;
+
+        /** "Problema técnico · Retrasos importantes" (lo que Renfe indique), o vacío. */
+        String kind() {
+            if (cause.isEmpty()) return effect;
+            return effect.isEmpty() ? cause : cause + " · " + effect;
+        }
+
+        /** Texto con el tipo delante, si Renfe lo comunica. */
+        String full() {
+            String k = kind();
+            return k.isEmpty() ? text : k + ": " + text;
+        }
     }
 
     static final class Train {
@@ -100,6 +112,8 @@ final class Renfe {
             al.id = e.optString("id", "");
             al.text = text(a.optJSONObject("descriptionText"));
             if (al.text.isEmpty()) al.text = text(a.optJSONObject("headerText"));
+            al.cause = cause(a.opt("cause"));
+            al.effect = effect(a.opt("effect"));
             JSONArray ap = a.optJSONArray("activePeriod");
             if (ap != null && ap.length() > 0) al.start = ap.optJSONObject(0).optLong("start", 0) * 1000;
             out.add(al);
@@ -139,5 +153,47 @@ final class Renfe {
         }
         out.sort((a, b) -> Integer.compare(b.delaySec, a.delaySec));
         return out;
+    }
+
+    private static final String[] CAUSES = {null, "UNKNOWN_CAUSE", "OTHER_CAUSE", "TECHNICAL_PROBLEM", "STRIKE", "DEMONSTRATION", "ACCIDENT",
+            "HOLIDAY", "WEATHER", "MAINTENANCE", "CONSTRUCTION", "POLICE_ACTIVITY", "MEDICAL_EMERGENCY"};
+    private static final String[] EFFECTS = {null, "NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS", "DETOUR", "ADDITIONAL_SERVICE",
+            "MODIFIED_SERVICE", "OTHER_EFFECT", "UNKNOWN_EFFECT", "STOP_MOVED", "NO_EFFECT", "ACCESSIBILITY_ISSUE"};
+
+    private static String enumName(Object v, String[] list) {
+        if (v instanceof Number) { int i = ((Number) v).intValue(); return i > 0 && i < list.length ? list[i] : ""; }
+        return v == null ? "" : String.valueOf(v);
+    }
+
+    /** Causa de la incidencia en español (GTFS-RT), vacío si es desconocida. */
+    static String cause(Object v) {
+        switch (enumName(v, CAUSES)) {
+            case "TECHNICAL_PROBLEM": return "Problema técnico";
+            case "STRIKE": return "Huelga";
+            case "DEMONSTRATION": return "Manifestación";
+            case "ACCIDENT": return "Accidente";
+            case "HOLIDAY": return "Festivo";
+            case "WEATHER": return "Meteorología";
+            case "MAINTENANCE": return "Mantenimiento";
+            case "CONSTRUCTION": return "Obras";
+            case "POLICE_ACTIVITY": return "Actuación policial";
+            case "MEDICAL_EMERGENCY": return "Emergencia médica";
+            default: return "";
+        }
+    }
+
+    /** Efecto de la incidencia en español (GTFS-RT), vacío si es desconocido. */
+    static String effect(Object v) {
+        switch (enumName(v, EFFECTS)) {
+            case "NO_SERVICE": return "Sin servicio";
+            case "REDUCED_SERVICE": return "Servicio reducido";
+            case "SIGNIFICANT_DELAYS": return "Retrasos importantes";
+            case "DETOUR": return "Desvío";
+            case "ADDITIONAL_SERVICE": return "Servicio adicional";
+            case "MODIFIED_SERVICE": return "Servicio modificado";
+            case "STOP_MOVED": return "Parada trasladada";
+            case "ACCESSIBILITY_ISSUE": return "Problema de accesibilidad";
+            default: return "";
+        }
     }
 }

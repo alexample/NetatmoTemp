@@ -1,0 +1,32 @@
+{
+  "titulo": "Ensanche Sur · Alcorcón",
+  "zona": { "nombre": "Ensanche Sur, Alcorcón", "lat": 40.3345, "lon": -3.842 },
+  "ref": "Calle José Saramago, Alcorcón",
+  "netatmoRadioM": 1000,
+  "mapaCentro": "IKEA Alcorcón",
+  "carreteras": "A-5, M-40, M-50, R-5, M-506, M-406, M-501, M-503, M-45, M-30",
+  "incidenciasKm": 8,
+  "camaraIncidenciaM": 3000,
+  "rutasCadaMin": 30,
+  "destinos": [
+    ["Hospital Fundación Alcorcón", "Hospital Universitario Fundación Alcorcón, Alcorcón"],
+    ["Alcorcón Central", "Estación de Alcorcón Central, Alcorcón"],
+    ["Ayuntamiento", "Plaza de España 1, Alcorcón"],
+    ["Universidad Rey Juan Carlos", "Universidad Rey Juan Carlos, Avenida de Atenas, Alcorcón"],
+    ["C.C. Tres Aguas", "Centro Comercial Tres Aguas, Alcorcón"],
+    ["X-Madrid", "X-Madrid, Alcorcón"],
+    ["Madrid (Sol)", "Puerta del Sol, Madrid"],
+    ["Carabanchel", "Carabanchel, Madrid"],
+    ["Pozuelo de Alarcón", "Pozuelo de Alarcón"],
+    ["Majadahonda", "Majadahonda"],
+    ["Getafe", "Getafe"],
+    ["Navalcarnero", "Navalcarnero"]
+  ],
+  "camaras": [
+    "https://etraffic.dgt.es/camarasEtraffic/799.jpg",
+    "https://etraffic.dgt.es/camarasEtraffic/796.jpg"
+  ],
+  "gasolinaRadioM": 3000,
+  "cercanias": { "linea": "C5", "estaciones": ["Alcorcón", "Las Retamas"], "ventanaMin": 90 },
+  "terremotos": { "espanaMin": 2.5, "mundoMin": 5.5 }
+}

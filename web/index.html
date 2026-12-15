@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<title>Ensanche Sur · en directo</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1 id="titulo">Ensanche Sur · Alcorcón</h1>
+    <div class="sub"><span class="live"></span><span id="reloj">--:--</span> · <span id="act">cargando…</span></div>
+  </div>
+  <nav id="nav">
+    <a href="#tiempo">🌡️ Tiempo</a>
+    <a href="#trafico">🚗 Tráfico</a>
+    <a href="#cercanias">🚆 C-5</a>
+    <a href="#gasolina">⛽ Gasolina</a>
+    <a href="#terremotos">🌍 Terremotos</a>
+  </nav>
+</header>
+
+<main>
+  <section id="tiempo">
+    <h2>🌡️ Tiempo ahora</h2>
+    <div class="card now" id="tNow"><div class="skel"></div></div>
+    <div class="card"><h3>Últimas 24 h</h3><div id="tHist" class="spark"></div></div>
+    <div class="card"><h3>Próximas horas</h3><div id="tHours" class="hours"></div></div>
+    <div class="card"><h3>Semana</h3><div id="tWeek" class="week"></div></div>
+  </section>
+
+  <section id="trafico">
+    <h2>🚗 Tráfico</h2>
+    <div class="cams" id="cams"></div>
+    <div class="card pad0"><div id="map" class="map"></div><div class="legend"><span class="g"></span>fluido <span class="o"></span>denso <span class="r"></span>retenciones <span class="note" id="flowT"></span></div></div>
+    <div class="card"><h3>⚠️ Incidencias en carreteras <small id="incR"></small></h3><div id="incs"></div></div>
+    <div class="card"><h3>⏱️ Tiempos de viaje <small id="rutT"></small></h3><div id="rutas"></div></div>
+  </section>
+
+  <section id="cercanias">
+    <h2>🚆 Cercanías <span class="c5">C-5</span></h2>
+    <div class="card" id="cSum"></div>
+    <div id="cAvisos"></div>
+    <div class="cols" id="cPasos"></div>
+  </section>
+
+  <section id="gasolina">
+    <h2>⛽ Gasolina más barata <small id="gR"></small></h2>
+    <div class="cols">
+      <div class="card"><h3>Gasolina 95</h3><div id="g95"></div></div>
+      <div class="card"><h3>Gasóleo A</h3><div id="goa"></div></div>
+    </div>
+  </section>
+
+  <section id="terremotos">
+    <h2>🌍 Terremotos</h2>
+    <div class="card pad0"><div id="qmap" class="map"></div></div>
+    <div class="cols">
+      <div class="card"><h3>España <small id="qEsMin"></small></h3><div id="qEs"></div></div>
+      <div class="card"><h3>Mundo <small id="qWMin"></small></h3><div id="qW"></div></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Datos: Netatmo (estaciones públicas), Open-Meteo, TomTom, DGT, Renfe (datos abiertos), Ministerio para la Transición Ecológica, IGN y USGS.
+  Mapas © colaboradores de OpenStreetMap. Se actualiza sola.
+  <div id="estado"></div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

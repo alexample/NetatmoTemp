@@ -1,0 +1,119 @@
+name: Web
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # GitHub lo lanza "cuando puede": a veces con unos minutos de retraso
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/web.yml']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: web
+  cancel-in-progress: false
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Semana
+        id: w
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # Horario de Renfe (GTFS): se descarga una vez por semana.
+      - uses: actions/cache@v4
+        with:
+          path: gtfs
+          key: gtfs-${{ steps.w.outputs.week }}
+
+      - name: Horario de Renfe
+        run: |
+          if ! find gtfs -name stop_times.txt 2>/dev/null | grep -q .; then
+            mkdir -p gtfs
+            curl -fsSL --retry 2 -A "Mozilla/5.0" -o gtfs.zip https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip \
+              && unzip -o -q gtfs.zip -d gtfs && rm -f gtfs.zip || echo "::warning::No se pudo descargar el horario de Renfe"
+          fi
+          d=$(dirname "$(find gtfs -name stop_times.txt | head -1)" 2>/dev/null)
+          [ -n "$d" ] && [ -f "$d/stop_times.txt" ] && echo "GTFS_DIR=$d" >> "$GITHUB_ENV"
+          ls -la "$d" 2>/dev/null || true
+
+      # Estado entre ejecuciones (token de Netatmo cifrado, historial, precios anteriores).
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: web-state-${{ github.run_id }}
+          restore-keys: web-state-
+
+      - name: Descifrar token de Netatmo
+        env:
+          K: ${{ secrets.NETATMO_CLIENT_SECRET }}
+        run: |
+          mkdir -p state
+          if [ -f state/netatmo_rt.enc ] && [ -n "$K" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in state/netatmo_rt.enc -out state/netatmo_rt.txt -pass env:K || echo "::warning::No se pudo descifrar el token guardado"
+          fi
+
+      - name: Recoger datos
+        env:
+          STATE_DIR: state
+          NETATMO_CLIENT_ID: ${{ secrets.NETATMO_CLIENT_ID }}
+          NETATMO_CLIENT_SECRET: ${{ secrets.NETATMO_CLIENT_SECRET }}
+          NETATMO_REFRESH_TOKEN: ${{ secrets.NETATMO_REFRESH_TOKEN }}
+          TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
+        run: node web/collector/collect.mjs
+
+      - name: Cifrar token de Netatmo
+        if: always()
+        env:
+          K: ${{ secrets.NETATMO_CLIENT_SECRET }}
+        run: |
+          if [ -f state/netatmo_rt.txt ]; then
+            [ -n "$K" ] && openssl enc -aes-256-cbc -pbkdf2 -salt -in state/netatmo_rt.txt -out state/netatmo_rt.enc -pass env:K
+            rm -f state/netatmo_rt.txt
+          fi
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state
+          key: web-state-${{ github.run_id }}
+
+      - name: Borrar estados antiguos
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --key web-state- --sort created_at --order desc --limit 100 --json id -q '.[5:][].id' \
+            | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
+
+      - name: Preparar web
+        run: |
+          mkdir -p _site
+          cp -r web/index.html web/app.js web/style.css web/data _site/
+          # A la web solo va lo necesario de la configuración (sin la calle de referencia).
+          node -e 'const c=require("./web/config.json");delete c.ref;require("fs").writeFileSync("_site/config.json",JSON.stringify(c))'
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
