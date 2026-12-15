@@ -107,3 +107,9 @@ h2 small, h3 small { color: var(--sub); font-weight: 400; font-size: 12px; text-
 
 footer { max-width: 980px; margin: 0 auto; padding: 16px 16px 40px; color: var(--sub); font-size: 12px; }
 #estado { margin-top: 8px; }
+
+/* Farmacias */
+.farm { display: grid; grid-template-columns: 1fr; gap: 8px; }
+@media (min-width: 560px) { .farm { grid-template-columns: 1fr 1fr; } }
+.btn { display: block; text-align: center; background: #0f5132; border: 1px solid #1d7a4c; color: #d1f7e2; text-decoration: none; font-weight: 600; padding: 12px; border-radius: 12px; }
+.btn:active { background: #1d7a4c; }
