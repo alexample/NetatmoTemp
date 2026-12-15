@@ -289,6 +289,14 @@ async function trafico() {
     inc.importante = ['💥', '⛔', '🚙'].includes(inc.icono) || delayMin >= 5 || inc.magnitud >= 3;
     incs.push(inc);
   }
+  // Cámaras DGT de las carreteras elegidas (A-5, M-40…) cerca de casa, ordenadas por carretera y punto kilométrico.
+  const camRoads = (cfg.camarasCarreteras || []).map(roadNorm);
+  const camKm = cfg.camarasKm || 8;
+  out.camaras = cams
+    .filter((c) => camRoads.includes(roadNorm(c.road)) && distM(home[0], home[1], c.lat, c.lon) <= camKm * 1000)
+    .map((c) => ({ id: c.id, img: c.img, road: c.road, km: c.km, distKm: +(distM(home[0], home[1], c.lat, c.lon) / 1000).toFixed(1) }))
+    .sort((a, b) => camRoads.indexOf(roadNorm(a.road)) - camRoads.indexOf(roadNorm(b.road)) || (parseFloat(a.km) || 0) - (parseFloat(b.km) || 0));
+  log(`cámaras ${cfg.camarasCarreteras} a menos de ${camKm} km: ${out.camaras.map((c) => c.road + ' km ' + c.km + ' #' + c.id).join(', ')}`);
   const pri = (i) => (i.icono === '⛔' ? 5 : i.icono === '💥' ? 4 : i.magnitud);
   incs.sort((a, b) => pri(b) - pri(a) || b.retraso - a.retraso || a.distKm - b.distKm);
   out.incidencias = incs;

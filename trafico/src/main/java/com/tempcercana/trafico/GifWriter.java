@@ -595,6 +595,44 @@ public class GifWriter {
         return res[0] != null ? res[0] : Uri.fromFile(out);
     }
 
+    /**
+     * Borra NetatmoTemp/name (y sus copias "name (1)…") de Descargas e Imágenes.
+     * Devuelve cuántos se borraron; los creados por una instalación anterior solo se pueden borrar
+     * con "Acceso a todos los archivos".
+     */
+    public static int delete(Context c, String name) {
+        int n = 0;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        java.util.regex.Pattern same = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(base)
+                + "( \\(\\d+\\)|_\\d{8}_\\d{4,6})?" + java.util.regex.Pattern.quote(ext));
+        if (allFiles() || android.os.Build.VERSION.SDK_INT < 29) {
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            for (String type : new String[]{Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_PICTURES}) {
+                java.io.File[] list = new java.io.File(Environment.getExternalStoragePublicDirectory(type), "NetatmoTemp").listFiles();
+                if (list != null) for (java.io.File f : list)
+                    if (same.matcher(f.getName()).matches() && f.delete()) { paths.add(f.getAbsolutePath()); n++; }
+            }
+            if (!paths.isEmpty()) android.media.MediaScannerConnection.scanFile(c, paths.toArray(new String[0]), null, null);
+            return n;
+        }
+        ContentResolver cr = c.getContentResolver();
+        Uri[] colls = {MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)};
+        String[] rels = {Environment.DIRECTORY_DOWNLOADS + "/NetatmoTemp/", Environment.DIRECTORY_PICTURES + "/NetatmoTemp/"};
+        for (int i = 0; i < colls.length; i++) {
+            try (Cursor cur = cr.query(colls[i], new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
+                    MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[]{rels[i]}, null)) {
+                while (cur != null && cur.moveToNext()) {
+                    if (!same.matcher(cur.getString(1)).matches()) continue;
+                    try { n += cr.delete(android.content.ContentUris.withAppendedId(colls[i], cur.getLong(0)), null, null); }
+                    catch (Exception ignored) { /* de otra instalación: sin permiso */ }
+                }
+            } catch (Exception ignored) {}
+        }
+        return n;
+    }
+
     /** Guarda (o sustituye) un fichero en Descargas/NetatmoTemp. */
     public static Uri saveDownload(Context c, byte[] data, String name, String mime) throws IOException {
         if (allFiles()) return directSave(c, data, Environment.DIRECTORY_DOWNLOADS, name);

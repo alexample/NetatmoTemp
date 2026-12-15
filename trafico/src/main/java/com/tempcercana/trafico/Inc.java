@@ -82,10 +82,12 @@ final class Inc {
                 if (now - seen.optLong(k, 0) > 24 * 3600_000L) it.remove();
             }
             List<Traffic.Incident> fresh = new ArrayList<>();
+            java.util.Set<String> current = new java.util.HashSet<>();
             int roads = 0;
             boolean onlyMajor = p.getBoolean("inc_major", true);
             for (Traffic.Incident i : all) {
                 if (!publishable(p, i)) continue;
+                current.add(i.road + "|" + i.icon + "|" + i.where);
                 if (onlyMajor && !important(i)) continue;
                 roads++;
                 // Clave estable (carretera + tipo + tramo): TomTom cambia a veces el identificador de
@@ -96,6 +98,18 @@ final class Inc {
             }
             p.edit().putString("seen", seen.toString()).putBoolean("seen_init", true)
                     .putLong("watch_last", now).apply();
+            // Si ya no queda ninguna de las incidencias publicadas, se borran incidencia.gif/txt.
+            org.json.JSONArray pub = new org.json.JSONArray(p.getString("inc_pub", "[]"));
+            if (pub.length() > 0) {
+                boolean alive = false;
+                for (int k = 0; k < pub.length() && !alive; k++) alive = current.contains(pub.optString(k));
+                if (!alive) {
+                    int n = GifWriter.delete(c, GIF) + GifWriter.delete(c, TXT);
+                    p.edit().putString("inc_pub", "[]").apply();
+                    AppLog.add(c, "Incidencia terminada: " + (n > 0 ? "borrados " + GIF + " y " + TXT
+                            : "no se pudieron borrar " + GIF + "/" + TXT + " (activa «Acceso a todos los archivos»)"));
+                }
+            }
             if (baseline) {
                 String m = "Vigilancia iniciada: " + roads + " incidencias actuales en carreteras (a partir de ahora solo avisa de las nuevas)";
                 AppLog.add(c, m);
@@ -107,6 +121,9 @@ final class Inc {
                 return m;
             }
             AppLog.add(c, "¡" + fresh.size() + " incidencia(s) nueva(s)! Generando " + GIF);
+            org.json.JSONArray pubNew = new org.json.JSONArray();
+            for (Traffic.Incident i : fresh) pubNew.put(i.road + "|" + i.icon + "|" + i.where);
+            p.edit().putString("inc_pub", pubNew.toString()).apply();
             String tag = p.getString("tag", Gen.DEFAULT_TAG).trim();
             List<Bitmap> pages = new ArrayList<>();
             int zoom = Math.max(10, Math.min(16, p.getInt("map_zoom", 14)));

@@ -101,9 +101,18 @@ let map, flowLayer, incLayer;
 function osm(m) { return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, className: 'osm', attribution: '© OpenStreetMap' }).addTo(m); }
 function renderTrafico() {
   const d = D.trafico;
-  // Cámaras fijas (se refrescan solas cada minuto).
-  if (!$('cams').childElementCount) {
-    $('cams').innerHTML = CFG.camaras.map((u, i) => `<div class="cam"><img data-src="${esc(u)}" alt="Cámara DGT" referrerpolicy="no-referrer"><span>📷 DGT ${esc((u.match(/(\d+)\.jpg/) || [])[1] || i + 1)}</span></div>`).join('');
+  // Cámaras: las fijas de config.json y las de la A-5 / M-40 cercanas que encuentra el recolector.
+  const idOf = (u) => (String(u).match(/(\d+)\.jpg/) || [])[1] || u;
+  const list = CFG.camaras.map((u) => ({ id: idOf(u), img: u, label: 'DGT ' + idOf(u) }));
+  for (const c of d?.camaras || []) {
+    const lab = `${c.road}${c.km ? ' km ' + c.km : ''}`;
+    const f = list.find((x) => x.id === c.id);
+    if (f) f.label = lab; else list.push({ id: c.id, img: c.img, label: lab });
+  }
+  const sig = list.map((c) => c.id + c.label).join();
+  if ($('cams').dataset.sig !== sig) {
+    $('cams').dataset.sig = sig;
+    $('cams').innerHTML = list.map((c) => `<div class="cam"><img data-src="${esc(c.img)}" alt="Cámara DGT ${esc(c.label)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.parentNode.style.display='none'"><span>📷 ${esc(c.label)}</span></div>`).join('');
     refreshCams();
   }
   if (!d) return;
