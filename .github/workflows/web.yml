@@ -2,7 +2,7 @@ name: Web
 
 on:
   schedule:
-    - cron: '*/10 * * * *'   # GitHub lo lanza "cuando puede": a veces con unos minutos de retraso
+    - cron: '7-59/15 * * * *'   # respaldo: si la cadena se corta, el horario de GitHub la vuelve a arrancar
   workflow_dispatch:
   push:
     branches: [main]
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -31,6 +31,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Inicio
+        run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Semana
         id: w
@@ -117,3 +120,19 @@ jobs:
 
       - id: deploy
         uses: actions/deploy-pages@v4
+
+      # El horario de GitHub no es fiable: cada ejecución lanza la siguiente ~10 min después de empezar.
+      - name: Programar la siguiente actualización
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          left=$(( 600 - ($(date +%s) - T0) ))
+          [ $left -gt 0 ] && sleep $left
+          pend=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/web.yml/runs?per_page=10" \
+            -q "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status==\"queued\" or .status==\"in_progress\" or .status==\"waiting\" or .status==\"pending\"))] | length")
+          if [ "$pend" = "0" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/web.yml/dispatches" -f ref=main && echo "Siguiente actualización lanzada"
+          else
+            echo "Ya hay otra ejecución en marcha ($pend); no lanzo otra"
+          fi
