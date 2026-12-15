@@ -1,0 +1,20 @@
+name: Probe
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for u in "https://www.cofm.es/es/tratarAplicacionFarmacia.do?esGuardia=1&poblacion=ALCORCON&paginaActual=1" ; do
+            echo "=== $u"; curl -sSL -m 40 -A "Mozilla/5.0 (X11; Linux x86_64) Chrome/124" -o out.html -w "HTTP %{http_code} %{size_download}B\n" "$u"
+            python3 - <<'PY'
+          import re,html
+          s=open('out.html',encoding='utf-8',errors='replace').read()
+          i=s.find('ALCORC'); print('first ALCORC at',i)
+          body=re.sub(r'<script[\s\S]*?</script>|<style[\s\S]*?</style>','',s)
+          t=re.sub(r'<[^>]+>','\n',body); t=html.unescape(re.sub(r'\n\s*\n+','\n',t))
+          k=t.find('uardia'); print(t[max(0,k-200):k+3000])
+          PY
+            grep -o '<form[^>]*>' out.html | head; grep -o 'name="[^"]*"' out.html | sort -u | head -40
+            grep -o 'tratarAplicacionFarmacia.do[^"]*' out.html | head -5
+          done
