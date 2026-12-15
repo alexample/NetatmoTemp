@@ -194,6 +194,8 @@ final class Stations {
         BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"), 1 << 16);
         String[] h = split(r.readLine());
         int ct = col(h, "trip_id"), cs = col(h, "stop_id"), cq = col(h, "stop_sequence"), ca = col(h, "arrival_time"), cd = col(h, "departure_time");
+        Map<String, Integer> lastSeq = new HashMap<>();
+        Map<String, String> lastStop = new HashMap<>();
         String l;
         while ((l = r.readLine()) != null) {
             int comma = l.indexOf(',');
@@ -205,6 +207,8 @@ final class Stations {
             int sq;
             try { sq = Integer.parseInt(f[cq]); } catch (Exception e) { continue; }
             tt.seq.computeIfAbsent(tripId, k -> new HashMap<>()).put(stop, sq);
+            Integer ls = lastSeq.get(tripId);
+            if (ls == null || sq > ls) { lastSeq.put(tripId, sq); lastStop.put(tripId, stop); }
             if (all.containsKey(stop)) tt.stopName.put(stop, all.get(stop));
             if (tt.targetName.containsKey(stop)) {
                 String time = cd >= 0 && cd < f.length && !f[cd].isEmpty() ? f[cd] : (ca >= 0 && ca < f.length ? f[ca] : "");
@@ -212,5 +216,17 @@ final class Stations {
                 if (s >= 0) tt.at.computeIfAbsent(tripId, k -> new HashMap<>()).put(stop, s);
             }
         }
+        // Renfe no rellena trip_headsign: el destino es la última parada del recorrido.
+        for (Map.Entry<String, String> e : lastStop.entrySet()) {
+            String hs = tt.headsign.get(e.getKey());
+            if (hs != null && !hs.trim().isEmpty()) continue;
+            String name = all.get(e.getValue());
+            if (name != null) tt.headsign.put(e.getKey(), shortName(name));
+        }
+    }
+
+    static String shortName(String n) {
+        String s = n.replaceAll("(?i)\\s*cercan[ií]as\\s*", " ").replaceAll("\\s+", " ").trim();
+        return s.isEmpty() ? n.trim() : s;
     }
 }
