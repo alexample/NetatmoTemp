@@ -133,6 +133,113 @@ final class CardGif {
         return b;
     }
 
+    /** Tarjeta centrada en las estaciones vigiladas: próximos trenes en cada una, con su retraso. */
+    static Bitmap stationsCard(String line, String targets, List<Renfe.Alert> alerts, List<Stations.Arrival> arr, int minDelay) {
+        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(BG);
+        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
+        float pad = 24;
+        Paint badge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        badge.setColor(LINE_COLOR);
+        c.drawRoundRect(new RectF(pad, 22, pad + 74, 70), 12, 12, badge);
+        Paint lt = text(med, 28, 0xFF111111);
+        lt.setTextAlign(Paint.Align.CENTER);
+        c.drawText(line.toUpperCase(ES).replace("C5", "C-5"), pad + 37, 56, lt);
+        c.drawText(ellipsize(targets, text(med, 22, FG), W - pad - 300), pad + 90, 46, text(med, 22, FG));
+        c.drawText("Próximos trenes · " + new SimpleDateFormat("dd/MM HH:mm", ES).format(new Date()), pad + 90, 68, text(reg, 14, SUB));
+        int late = 0, canceled = 0;
+        for (Stations.Arrival a : arr) { if (a.canceled) canceled++; else if (a.delayMin >= minDelay) late++; }
+        String state;
+        int stCol;
+        if (!alerts.isEmpty() || canceled > 0) { state = "⚠️ Incidencias"; stCol = BAD; }
+        else if (late > 0) { state = "⏱️ Retrasos"; stCol = WARN; }
+        else { state = "✅ A su hora"; stCol = GOOD; }
+        Paint stp = text(med, 18, stCol);
+        stp.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(state, W - pad, 52, stp);
+        Paint sep = new Paint();
+        sep.setColor(0xFF1F242C);
+        c.drawRect(pad, 88, W - pad, 89, sep);
+        float y = 116;
+        if (!alerts.isEmpty()) {
+            Paint at = text(reg, 14, FG);
+            for (Renfe.Alert a : alerts) {
+                for (String l : wrap("📢 " + a.text, at, W - 2 * pad)) {
+                    if (y > 230) break;
+                    c.drawText(l, pad, y, at);
+                    y += 19;
+                }
+                y += 6;
+                if (y > 230) break;
+            }
+            y += 4;
+        }
+        // Una columna por estación.
+        List<String> st = new ArrayList<>();
+        for (Stations.Arrival a : arr) if (!st.contains(a.station)) st.add(a.station);
+        if (st.isEmpty()) st.add(targets);
+        int ncol = Math.min(2, st.size());
+        float colW = (W - 2 * pad - (ncol - 1) * 16) / ncol;
+        SimpleDateFormat hm = new SimpleDateFormat("HH:mm", ES);
+        Paint rowBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rowBg.setColor(ROW);
+        for (int k = 0; k < ncol; k++) {
+            float x0 = pad + k * (colW + 16), yy = y;
+            c.drawText(ellipsize("🚉 " + st.get(k), text(med, 18, FG), colW), x0, yy + 4, text(med, 18, FG));
+            yy += 16;
+            int shown = 0;
+            for (Stations.Arrival a : arr) {
+                if (!a.station.equals(st.get(k))) continue;
+                if (yy > H - 60) break;
+                if (shown % 2 == 0) c.drawRoundRect(new RectF(x0 - 6, yy, x0 + colW + 6, yy + 44), 8, 8, rowBg);
+                int col = a.canceled ? BAD : a.delayMin >= 10 ? BAD : a.delayMin >= minDelay ? WARN : a.delayMin >= 1 ? SUB : GOOD;
+                Paint tm = text(med, 18, a.delayMin >= minDelay || a.canceled ? col : FG);
+                c.drawText(hm.format(new Date(a.eta)), x0 + 4, yy + 21, tm);
+                Paint dl = text(med, 14, col);
+                dl.setTextAlign(Paint.Align.RIGHT);
+                c.drawText(a.canceled ? "cancelado" : a.delayMin > 0 ? "+" + a.delayMin + " min" : "a su hora", x0 + colW, yy + 20, dl);
+                c.drawText(ellipsize("→ " + (a.headsign.isEmpty() ? "tren " + a.number : a.headsign), text(reg, 12, SUB), colW - 8),
+                        x0 + 4, yy + 38, text(reg, 12, SUB));
+                yy += 48;
+                shown++;
+            }
+            if (shown == 0) c.drawText("Sin trenes en la próxima hora", x0, yy + 22, text(reg, 14, SUB));
+        }
+        Paint foot = text(reg, 11, DIM);
+        c.drawText("Fuente: Renfe, datos abiertos (horario + tiempo real) · hora prevista con el retraso", pad, H - 14, foot);
+        return b;
+    }
+
+    static String stationsTweet(String line, String targets, List<Renfe.Alert> alerts, List<Stations.Arrival> arr, int minDelay) {
+        String L = line.toUpperCase(ES).replace("C5", "C-5");
+        SimpleDateFormat hm = new SimpleDateFormat("HH:mm", ES);
+        String head = "🚆 " + L + " en " + targets + " · " + hm.format(new Date());
+        List<String> st = new ArrayList<>();
+        for (Stations.Arrival a : arr) if (!st.contains(a.station)) st.add(a.station);
+        for (int per = 4; per >= 1; per--) {
+            for (int cut = 200; cut >= 40; cut -= 40) {
+                StringBuilder b = new StringBuilder(head);
+                for (String s : st) {
+                    List<String> items = new ArrayList<>();
+                    for (Stations.Arrival a : arr) {
+                        if (!a.station.equals(s) || (!a.canceled && a.delayMin < minDelay)) continue;
+                        if (items.size() >= per) break;
+                        String dest = a.headsign.isEmpty() ? "" : " → " + a.headsign;
+                        items.add(hm.format(new Date(a.eta)) + dest + (a.canceled ? " (cancelado)" : " (+" + a.delayMin + ")"));
+                    }
+                    if (!items.isEmpty()) b.append("\n🚉 ").append(s).append(": ").append(String.join(" · ", items));
+                }
+                for (Renfe.Alert a : alerts) b.append("\n⚠️ ").append(a.text.length() > cut ? a.text.substring(0, cut).trim() + "…" : a.text);
+                if (b.toString().equals(head)) b.append("\n✅ Trenes a su hora");
+                b.append("\n#CercaníasMadrid #").append(L.replace("-", "")).append(" #Alcorcón");
+                if (xLength(b.toString()) <= 280) return b.toString();
+            }
+        }
+        return head;
+    }
+
     static String tweet(String line, List<Renfe.Alert> alerts, List<Renfe.Train> trains, int minDelayMin) {
         String L = line.toUpperCase(ES).replace("C5", "C-5");
         int late = 0, canceled = 0, maxMin = 0;

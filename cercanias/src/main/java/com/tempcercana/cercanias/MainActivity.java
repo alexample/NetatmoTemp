@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private EditText line, minDelay, every;
+    private EditText line, minDelay, every, stations;
     private CheckBox enabled;
     private TextView status, log;
     private ImageView preview;
@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
 
         TextView intro = new TextView(this);
         intro.setText(Html.fromHtml("<b>Cercanías C5</b><br>Cada pocos minutos mira los datos abiertos en tiempo real de "
-                + "Renfe Cercanías. Si hay un aviso nuevo de Renfe que afecta a la línea, o trenes con retraso, genera un "
+                + "Renfe Cercanías, centrado en los trenes que pasan por las estaciones vigiladas (Alcorcón y Las Retamas). Si hay un aviso nuevo de Renfe que afecta a la línea, o trenes con retraso por esas estaciones, genera un "
                 + "GIF y un texto en Descargas/NetatmoTemp/" + Check.GIF + " y " + Check.TXT + " (también al portapapeles) "
                 + "y te avisa. Los retrasos no se repiten en una hora salvo que empeoren.", Html.FROM_HTML_MODE_COMPACT));
         root.addView(intro);
@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
         root.addView(preview, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         line = field(root, "Línea (Madrid)", p.getString("line", "C5"));
+        stations = field(root, "Estaciones vigiladas (separadas por comas)", p.getString("stations", Check.DEFAULT_STATIONS));
         minDelay = field(root, "Publicar retrasos de (minutos o más)", String.valueOf(p.getInt("min_delay", 5)));
         minDelay.setInputType(InputType.TYPE_CLASS_NUMBER);
         every = field(root, "Comprobar cada (minutos, 5 o más)", String.valueOf(p.getInt("every_min", 5)));
@@ -175,6 +176,7 @@ public class MainActivity extends Activity {
     private void save() {
         SharedPreferences.Editor e = Check.prefs(this).edit();
         e.putString("line", line.getText().toString().trim().isEmpty() ? "C5" : line.getText().toString().trim());
+        e.putString("stations", stations.getText().toString().trim().isEmpty() ? Check.DEFAULT_STATIONS : stations.getText().toString().trim());
         try { e.putInt("min_delay", Math.max(1, Integer.parseInt(minDelay.getText().toString().trim()))); } catch (Exception ignored) {}
         try { e.putInt("every_min", Math.max(5, Integer.parseInt(every.getText().toString().trim()))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
