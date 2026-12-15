@@ -302,7 +302,7 @@ async function trafico() {
     const cx = lon2tile(center[1], z), cy = lat2tile(center[0], z);
     for (let x = cx - n; x <= cx + n; x++) for (let yy = cy - n; yy <= cy + n; yy++) {
       try {
-        const b = await http(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/${z}/${x}/${yy}.png?key=${TT}&thickness=6`, { as: 'bytes' });
+        const b = await http(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/${z}/${x}/${yy}.png?key=${TT}`, { as: 'bytes' });
         fs.mkdirSync(path.join(flowDir, String(z), String(x)), { recursive: true });
         fs.writeFileSync(path.join(flowDir, String(z), String(x), yy + '.png'), b);
         tiles.push([z, x, yy]);

@@ -110,6 +110,8 @@ jobs:
           node -e 'const c=require("./web/config.json");delete c.ref;require("fs").writeFileSync("_site/config.json",JSON.stringify(c))'
 
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - uses: actions/upload-pages-artifact@v3
         with:
