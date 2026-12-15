@@ -123,6 +123,7 @@ public class History {
 
     /** Añade una muestra; si con ella se cierra una hora, guarda el resumen de esa hora. */
     public synchronized void add(Sample s) {
+        if (!real(s)) return; // las estimadas no se guardan en el histórico
         try {
             append(RAW, RAW_HEADER, fmtDate(s.t) + ";" + num(s.lat, 5) + ";" + num(s.lon, 5) + ";"
                     + s.place.replace(";", ",") + ";" + s.src + ";" + num(s.temp, 1) + ";" + num(s.hum, 0) + ";"
@@ -154,12 +155,34 @@ public class History {
         try { copyToDownloads(HOURS); } catch (Exception ignored) {}
     }
 
+    /** Dato real de una estación (no la temperatura estimada de Open-Meteo cuando Netatmo no responde). */
+    private static boolean real(Sample s) { return s.src == null || !s.src.startsWith("estimada"); }
+
+    private Sample lastReal() {
+        for (int i = recent.size() - 1; i >= 0; i--) if (real(recent.get(i))) return recent.get(i);
+        return null;
+    }
+
+    /** ¿Es una muestra de la misma estación (o del mismo modo media) que {@code ref}? */
+    private static boolean sameSource(Sample s, Sample ref) {
+        if (!real(s)) return false;
+        String a = s.src == null ? "" : s.src, b = ref.src == null ? "" : ref.src;
+        if (b.startsWith("media")) return a.startsWith("media");
+        if (a.equals(b) && !a.equals("estacion")) return true;
+        // Muestras de versiones anteriores ("estacion" sin identificador): misma calle de la estación.
+        return (a.equals("estacion") || b.equals("estacion")) && a.startsWith("estacion") && b.startsWith("estacion")
+                && s.place != null && s.place.equals(ref.place);
+    }
+
     /** Valor de hace {@code ago} ms (la muestra más cercana dentro de la tolerancia) o NaN. */
     private double past(long ago, long tol, boolean pressure) {
         if (recent.isEmpty()) return Double.NaN;
-        long target = recent.get(recent.size() - 1).t - ago;
+        Sample lr = lastReal();
+        if (lr == null) return Double.NaN;
+        long target = lr.t - ago;
         Sample best = null;
         for (Sample s : recent) {
+            if (!real(s)) continue;
             double v = pressure ? s.pres : s.temp;
             if (Double.isNaN(v)) continue;
             if (best == null || Math.abs(s.t - target) < Math.abs(best.t - target)) best = s;
@@ -170,13 +193,13 @@ public class History {
 
     /** Cambio de temperatura (o presión) respecto a hace 1 h y 24 h: {1h, 24h} (NaN si no hay datos). */
     public synchronized double[] change(boolean pressure) {
-        if (recent.isEmpty()) return new double[]{Double.NaN, Double.NaN};
-        Sample last = recent.get(recent.size() - 1);
+        Sample last = lastReal();
+        if (last == null) return new double[]{Double.NaN, Double.NaN};
         double now = pressure ? last.pres : last.temp;
         return new double[]{now - past(HOUR, 20 * 60_000L, pressure), now - past(24 * HOUR, 60 * 60_000L, pressure)};
     }
 
-    /** Mínima y máxima de hoy (desde las 00:00): {mín, máx} o null. */
+    /** Mínima y máxima de hoy (desde las 00:00) de la estación actual, sin estimadas: {mín, máx} o null. */
     public synchronized double[] statsToday() {
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
@@ -184,9 +207,11 @@ public class History {
         cal.set(java.util.Calendar.SECOND, 0);
         cal.set(java.util.Calendar.MILLISECOND, 0);
         long from = cal.getTimeInMillis();
+        Sample ref = lastReal();
+        if (ref == null) return null;
         double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
         for (Sample s : recent) {
-            if (s.t < from || Double.isNaN(s.temp)) continue;
+            if (s.t < from || Double.isNaN(s.temp) || !sameSource(s, ref)) continue;
             mn = Math.min(mn, s.temp);
             mx = Math.max(mx, s.temp);
         }
@@ -198,8 +223,10 @@ public class History {
         long cutoff = System.currentTimeMillis() - 24 * HOUR;
         double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
         long tmn = 0, tmx = 0;
+        Sample ref = lastReal();
+        if (ref == null) return null;
         for (Sample s : recent) {
-            if (s.t < cutoff || Double.isNaN(s.temp)) continue;
+            if (s.t < cutoff || Double.isNaN(s.temp) || !sameSource(s, ref)) continue;
             if (s.temp < mn) { mn = s.temp; tmn = s.t; }
             if (s.temp > mx) { mx = s.temp; tmx = s.t; }
         }

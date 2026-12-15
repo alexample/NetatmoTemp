@@ -69,6 +69,8 @@ public class TempService extends Service {
     private volatile String lastBig = null;
     private volatile String myLocInfo = null;
     private volatile double lastTempValue = Double.NaN;
+    /** El último dato mostrado es la estimada de Open-Meteo (Netatmo sin conexión). */
+    private volatile boolean lastIsEstimate = false;
     private volatile double stLat = Double.NaN, stLon = Double.NaN;
     private boolean running = false;
 
@@ -119,7 +121,7 @@ public class TempService extends Service {
         show(lastTempText, title, text);
         watchStatus = "⚠ Netatmo no responde, temperatura estimada";
         postWatch(title, "Estimada (Open-Meteo)", "--", now);
-        record(loc, "Estimada (Open-Meteo)", "estimada", f.curTemp, f.curHum, Double.NaN, f.curPrecip, Double.NaN, f.curWind);
+        lastIsEstimate = true; // la estimada no se guarda en el histórico ni cuenta para máx./mín.
         return true;
     }
     private volatile long lastUpdateMs = 0;
@@ -517,6 +519,7 @@ public class TempService extends Service {
                 return intervalMs();
             }
             lastTempValue = s.temp;
+            lastIsEstimate = false;
             lcdHumidity = s.humidity;
             lcdDistance = s.distanceM;
             lcdPressure = s.pressure;
@@ -582,7 +585,8 @@ public class TempService extends Service {
                 WeatherClient.Forecast hf = forecast;
                 double r1 = !Double.isNaN(s.rain60) ? s.rain60 : (hf != null ? hf.curPrecip : Double.NaN);
                 double wv = !Double.isNaN(s.windStrength) ? s.windStrength : (hf != null ? hf.curWind : Double.NaN);
-                record(loc, place, s.averageCount > 0 ? "media de " + s.averageCount : "estacion",
+                record(loc, place, s.averageCount > 0 ? "media de " + s.averageCount
+                                : (s.id == null || s.id.isEmpty() ? "estacion" : "estacion " + s.id),
                         s.temp, s.humidity, s.pressure, r1, s.rain24, wv);
             }
             if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
@@ -1490,8 +1494,9 @@ public class TempService extends Service {
             if (history != null) {
                 double[] td = history.statsToday();
                 if (td != null) {
-                    d.stMin = Double.isNaN(lastTempValue) ? td[0] : Math.min(td[0], lastTempValue);
-                    d.stMax = Double.isNaN(lastTempValue) ? td[1] : Math.max(td[1], lastTempValue);
+                    boolean cur = !Double.isNaN(lastTempValue) && !lastIsEstimate;
+                    d.stMin = cur ? Math.min(td[0], lastTempValue) : td[0];
+                    d.stMax = cur ? Math.max(td[1], lastTempValue) : td[1];
                 }
             }
             d.temp = lastTempValue;
