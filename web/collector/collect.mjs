@@ -321,7 +321,10 @@ async function gasolina() {
   let j, lastErr;
   for (let a = 0; a < 2 && !j; a++) {
     for (const h of hosts) {
-      try { j = JSON.parse(await http(h + 'EstacionesTerrestres/FiltroProvincia/28', { headers: { Accept: 'application/json' }, timeout: 90000 })); break; } catch (e) { lastErr = e; }
+      try { j = JSON.parse(await http(h + 'EstacionesTerrestres/FiltroProvincia/28', { headers: { Accept: 'application/json' }, timeout: 90000 })); break; } catch (e) {
+        lastErr = new Error(`${new URL(h).host}: ${e.message}${e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : ''}`);
+        log('gasolina', lastErr.message);
+      }
     }
     if (!j && a === 0) await sleep(10000);
   }
@@ -463,6 +466,7 @@ async function cercanias() {
   }
   pasos.sort((a, b) => a.eta - b.eta);
   res.pasos = pasos;
+  log(`cercanías: ${trips.size} viajes hoy, paradas vigiladas ${[...new Set(target.values())].join('/')} (${[...target.keys()].join(',')}), ${pasos.length} pasos, ${rt.size} en tiempo real, ${avisos.length} avisos`);
   res.estaciones = cfg.cercanias.estaciones;
   return res;
 }
