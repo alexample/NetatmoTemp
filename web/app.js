@@ -176,7 +176,7 @@ function renderCercanias() {
 function renderGasolina() {
   const d = D.gasolina;
   if (!d) return;
-  $('gR').textContent = `a menos de ${(d.radioM / 1000).toLocaleString('es-ES')} km · ${d.fecha ? 'precios del ' + esc(d.fecha) : hm(d.t)}`;
+  $('gR').textContent = `a menos de ${(d.radioM / 1000).toLocaleString('es-ES')} km · ${d.fecha ? 'precios del ' + d.fecha : hm(d.t)}${d.directo ? ' · directo del Ministerio' : ''}`;
   for (const k of ['g95', 'goa']) {
     const list = (d[k] || []).slice(0, 8);
     $(k).innerHTML = list.length ? list.map((s, i) => {
@@ -188,6 +188,40 @@ function renderGasolina() {
       return `<div class="gs ${i === 0 ? 'best' : ''}"><div class="pos">${i + 1}</div><div><b>${esc(s.marca || 'Gasolinera')}</b><div class="w">${esc(s.dir)} · ${esc(s.muni)} · ${num(s.distM / 1000)} km</div></div><div class="p">${num(s.precio, 3)} €${tr}</div></div>`;
     }).join('') + staleNote(d) : '<div class="muted">Sin datos.</div>' + staleNote(d);
   }
+}
+
+// Si GitHub no llega al Ministerio (bloquea servidores de fuera de España), se pide desde el navegador.
+async function loadGasolinaDirecta() {
+  const d = D.gasolina;
+  if (d && d.ok && !d.stale && Date.now() - d.t < 3 * 3600000) return false;
+  let j = null;
+  for (const h of ['https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/', 'https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/']) {
+    try { j = await getJSON(h + 'EstacionesTerrestres/FiltroProvincia/28', false); break; } catch { /* siguiente */ }
+  }
+  if (!j) return false;
+  const n = (s) => { const v = parseFloat(String(s || '').replace(',', '.')); return isFinite(v) && v > 0 ? v : NaN; };
+  const z = CFG.zona, R = CFG.gasolinaRadioM || 3000;
+  const rad = Math.PI / 180, dist = (a, b, c, e) => 12742000 * Math.asin(Math.sqrt(Math.sin((c - a) * rad / 2) ** 2 + Math.cos(a * rad) * Math.cos(c * rad) * Math.sin((e - b) * rad / 2) ** 2));
+  let prev = {};
+  try { prev = JSON.parse(localStorage.getItem('gasPrev') || '{}'); } catch { /* sin almacenamiento */ }
+  const out = { t: Date.now(), ok: true, directo: true, radioM: R, fecha: j.Fecha, g95: [], goa: [] };
+  for (const o of j.ListaEESSPrecio || []) {
+    const lat = n(o['Latitud']), lon = n(o['Longitud (WGS84)']);
+    if (!isFinite(lat)) continue;
+    const dm = dist(z.lat, z.lon, lat, lon);
+    if (dm > R) continue;
+    for (const [k, f] of [['g95', 'Precio Gasolina 95 E5'], ['goa', 'Precio Gasoleo A']]) {
+      const p = n(o[f]); if (!isFinite(p)) continue;
+      const key = o['IDEESS'] + k, h = prev[key];
+      if (!h) prev[key] = { p, prev: null };
+      else if (Math.abs(h.p - p) > 0.0005) prev[key] = { p, prev: h.p };
+      out[k].push({ marca: (o['Rótulo'] || '').trim(), dir: (o['Dirección'] || '').trim(), muni: (o['Municipio'] || '').trim(), distM: Math.round(dm), precio: p, anterior: prev[key].prev });
+    }
+  }
+  try { localStorage.setItem('gasPrev', JSON.stringify(prev)); } catch { /* sin almacenamiento */ }
+  out.g95.sort((a, b) => a.precio - b.precio); out.goa.sort((a, b) => a.precio - b.precio);
+  D.gasolina = out;
+  return true;
 }
 
 // ---------------- Terremotos ----------------
@@ -226,6 +260,7 @@ async function loadData() {
   await Promise.all(names.map(async (n) => {
     try {
       const d = await getJSON(`data/${n}.json`);
+      if (n === 'gasolina' && D.gasolina?.directo && !d.ok) return;
       if (!D[n] || D[n].t !== d.t) { D[n] = d; RENDER[n]?.(); }
     } catch { /* aún no hay datos */ }
   }));
@@ -252,6 +287,8 @@ function navSpy() {
   navSpy();
   renderTrafico();
   await Promise.all([loadData(), safe(loadMeteo, renderTiempo), safe(loadUsgs, renderTerremotos)]);
+  const gas = () => safe(async () => { if (await loadGasolinaDirecta()) renderGasolina(); });
+  gas(); setInterval(gas, 30 * 60000);
   renderTiempo(); renderTerremotos();
   setInterval(loadData, 60000);                       // nuevos datos de GitHub
   setInterval(() => safe(loadMeteo, renderTiempo), 15 * 60000);
