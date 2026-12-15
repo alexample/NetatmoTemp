@@ -70,7 +70,7 @@ final class Inc {
             String key = p.getString("tomtom_key", "").trim();
             if (key.isEmpty()) throw new Exception("Vigilancia: falta la clave de TomTom");
             double[] at = Traffic.locate(c, p.getString("ref", Gen.DEFAULT_REF));
-            List<Traffic.Incident> all = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 12)));
+            List<Traffic.Incident> all = Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 8)));
             // Incidencias ya vistas (se olvidan a las 24 h).
             if (!p.getBoolean("seen_v2", false)) // claves nuevas: se vuelve a tomar la situación actual como base
                 p.edit().putString("seen", "{}").putBoolean("seen_init", false).putBoolean("seen_v2", true).apply();

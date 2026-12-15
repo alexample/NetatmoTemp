@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         shots.setInputType(InputType.TYPE_CLASS_NUMBER);
         every = field(root, "Segundos entre capturas (10-600; 240 = 4 min)", String.valueOf(p.getInt("every_s", 240)));
         every.setInputType(InputType.TYPE_CLASS_NUMBER);
-        incKm = field(root, "Radio de incidencias en km (12 llega a la M-40)", String.valueOf(p.getInt("inc_km", 12)));
+        incKm = field(root, "Radio de incidencias desde casa en km (8 incluye el tramo cercano de la M-40)", String.valueOf(p.getInt("inc_km", 8)));
         incKm.setInputType(InputType.TYPE_CLASS_NUMBER);
         roads = field(root, "Carreteras vigiladas (separadas por comas; vacío = todas). Solo se publican incidencias con retraso",
                 p.getString("roads", Inc.DEFAULT_ROADS));

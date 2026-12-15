@@ -232,15 +232,21 @@ final class Traffic {
             in.where = from.isEmpty() ? to : (to.isEmpty() || to.equals(from) ? from : from + " → " + to);
             in.delayMin = Math.round(pr.optInt("delay", 0) / 60f);
             in.magnitude = pr.optInt("magnitudeOfDelay", 0);
-            // Distancia al primer punto de la incidencia.
+            // Distancia: el punto de la incidencia más cercano a casa (una retención es un tramo largo).
             JSONObject g = f.optJSONObject("geometry");
             double iLat = lat, iLon = lon;
+            float best = Float.MAX_VALUE;
             if (g != null) {
                 JSONArray co = g.optJSONArray("coordinates");
                 if (co != null && co.length() > 0) {
-                    JSONArray p0 = co.optJSONArray(0);
-                    if (p0 != null && p0.length() >= 2) { iLon = p0.optDouble(0); iLat = p0.optDouble(1); }
-                    else if (co.length() >= 2 && !(co.opt(0) instanceof JSONArray)) { iLon = co.optDouble(0); iLat = co.optDouble(1); }
+                    if (co.opt(0) instanceof JSONArray) {
+                        for (int k = 0; k < co.length(); k++) {
+                            JSONArray pk = co.optJSONArray(k);
+                            if (pk == null || pk.length() < 2) continue;
+                            Location.distanceBetween(lat, lon, pk.optDouble(1), pk.optDouble(0), dist);
+                            if (dist[0] < best) { best = dist[0]; iLat = pk.optDouble(1); iLon = pk.optDouble(0); }
+                        }
+                    } else if (co.length() >= 2) { iLon = co.optDouble(0); iLat = co.optDouble(1); }
                 }
             }
             Location.distanceBetween(lat, lon, iLat, iLon, dist);
@@ -251,6 +257,8 @@ final class Traffic {
             if (in.id.isEmpty()) in.id = in.road + "|" + in.what + "|" + in.where;
             out.add(in);
         }
+        // Radio de verdad (círculo), no el recuadro de la consulta.
+        out.removeIf(x -> x.distM > rKm * 1000);
         // Primero los cortes y accidentes, luego por retraso y por cercanía.
         out.sort((a, b) -> {
             int pa = priority(a), pb = priority(b);

@@ -55,13 +55,14 @@ final class Gen {
         e.putBoolean("migr_v2", true).apply();
     }
 
-    /** v5: el radio de incidencias pasa de 5 a 12 km (para llegar a la M-40). */
+    /** v5/v6: el radio de incidencias pasa a 8 km (círculo): entra el tramo de la M-40 más cercano. */
     static void migrate5(Context c) {
         SharedPreferences p = prefs(c);
-        if (p.getBoolean("migr_v5", false)) return;
+        if (p.getBoolean("migr_v6", false)) return;
         SharedPreferences.Editor e = p.edit();
-        if (p.getInt("inc_km", 5) == 5) e.putInt("inc_km", 12);
-        e.putBoolean("migr_v5", true).apply();
+        int r = p.getInt("inc_km", 5);
+        if (r == 5 || r == 12) e.putInt("inc_km", 8);
+        e.putBoolean("migr_v5", true).putBoolean("migr_v6", true).apply();
     }
 
     /** v3: el centro del mapa pasa de X-Madrid a IKEA (si no se había cambiado a mano). */
@@ -141,7 +142,7 @@ final class Gen {
                 }
                 try {
                     // Solo incidencias de carreteras (autovías, autopistas, nacionales y autonómicas), no de calles.
-                    for (Traffic.Incident in : Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 12))))
+                    for (Traffic.Incident in : Traffic.incidents(key, at[0], at[1], Math.max(1, p.getInt("inc_km", 8))))
                         if (Inc.publishable(p, in)) inc.add(in);
                     AppLog.add(c, "Incidencias: " + inc.size());
                 } catch (Exception e) {
