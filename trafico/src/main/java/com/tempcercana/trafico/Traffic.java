@@ -32,6 +32,8 @@ final class Traffic {
         int liveMin = -1, usualMin = -1, delayMin = 0;
         int backMin = -1, backUsual = -1, backDelay = 0; // vuelta: del destino al punto de salida
         String error = "";
+        /** Valores del último cálculo bueno (TomTom no respondió ahora). */
+        boolean cached;
     }
 
     static final class Incident {
@@ -185,7 +187,7 @@ final class Traffic {
         d.backDelay = r[2];
     }
 
-    /** {minutos ahora, minutos habituales a esta hora, retraso}. */
+    /** {minutos ahora, minutos sin tráfico, retraso}. */
     private static int[] route(String key, double aLat, double aLon, double bLat, double bLon) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.tomtom.com/routing/1/calculateRoute/%.6f,%.6f:%.6f,%.6f/json?key=%s"
@@ -193,7 +195,8 @@ final class Traffic {
                 aLat, aLon, bLat, bLon, URLEncoder.encode(key, "UTF-8"));
         JSONObject sum = new JSONObject(get(url)).getJSONArray("routes").getJSONObject(0).getJSONObject("summary");
         int live = sum.optInt("liveTrafficIncidentsTravelTimeInSeconds", sum.optInt("travelTimeInSeconds", -1));
-        int usual = sum.optInt("historicTrafficTravelTimeInSeconds", sum.optInt("noTrafficTravelTimeInSeconds", -1));
+        // Se compara con el trayecto sin tráfico: el "habitual a esta hora" de TomTom ya incluye los atascos de la hora punta.
+        int usual = sum.optInt("noTrafficTravelTimeInSeconds", sum.optInt("historicTrafficTravelTimeInSeconds", -1));
         int liveMin = live < 0 ? -1 : Math.max(1, Math.round(live / 60f));
         int usualMin = usual < 0 ? -1 : Math.max(1, Math.round(usual / 60f));
         int delay = sum.optInt("trafficDelayInSeconds", Math.max(0, live - usual));

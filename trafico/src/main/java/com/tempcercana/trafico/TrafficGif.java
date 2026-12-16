@@ -77,15 +77,15 @@ final class TrafficGif {
             float y = hdr + i * rowH, base = y + rowH * 0.65f;
             if (i % 2 == 0) c.drawRoundRect(new RectF(pad - 8 * u, y + 2 * u, w - pad + 8 * u, y + rowH - 2 * u), 8 * u, 8 * u, bgRow);
             c.drawText(ellipsize(d.name, name, w - 2 * pad - 250 * u), pad, base, name);
-            cell(c, d.liveMin, d.delayMin, colI, base, mins, badge, u, l);
-            cell(c, d.backMin, d.backDelay, colV, base, mins, badge, u, l);
+            cell(c, d.liveMin, d.delayMin, colI, base, mins, badge, u, l, d.cached);
+            cell(c, d.backMin, d.backDelay, colV, base, mins, badge, u, l, d.cached);
         }
         footer(c, note, w, h, u);
         return b;
     }
 
     /** Una celda "12 min +5" alineada a la derecha en x: color por retraso. */
-    private static void cell(Canvas c, int min, int delay, float x, float base, Paint mins, Paint badge, float u, Locale l) {
+    private static void cell(Canvas c, int min, int delay, float x, float base, Paint mins, Paint badge, float u, Locale l, boolean approx) {
         if (min < 0) {
             badge.setColor(DIM);
             c.drawText("sin dato", x, base, badge);
@@ -100,7 +100,7 @@ final class TrafficGif {
             bw = badge.measureText(bs) + 6 * u;
         }
         mins.setColor(delay >= 2 ? col : FG); // los minutos se tiñen cuando el retraso es notable
-        c.drawText(min + " min", x - bw, base + 2 * u, mins);
+        c.drawText((approx ? "≈" : "") + min + " min", x - bw, base + 2 * u, mins);
     }
 
     /** Página de incidencias cercanas (hasta 6). */

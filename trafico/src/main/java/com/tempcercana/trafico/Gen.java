@@ -123,21 +123,38 @@ final class Gen {
                 note = "Sin clave de TomTom: pon la tuya en Ajustes para ver tiempos, incidencias y mapa";
                 AppLog.add(c, note);
             } else {
-                note = "Tiempos e incidencias: TomTom · cámaras: DGT · comparado con lo habitual a esta hora";
+                note = "Tiempos e incidencias: TomTom · cámaras: DGT · retraso frente al trayecto sin tráfico";
                 for (Traffic.Dest d : dests) {
-                    try {
-                        double[] to = Traffic.locate(c, d.where, key, at[0], at[1]);
-                        d.lat = to[0];
-                        d.lon = to[1];
-                        Traffic.travel(key, at[0], at[1], d);
-                        try { Traffic.travelBack(key, at[0], at[1], d); } catch (Exception e) {
-                            AppLog.add(c, d.name + " (vuelta): " + e.getMessage());
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            if (attempt > 0) Thread.sleep(3000);
+                            double[] to = Traffic.locate(c, d.where, key, at[0], at[1]);
+                            d.lat = to[0];
+                            d.lon = to[1];
+                            Traffic.travel(key, at[0], at[1], d);
+                            try { Traffic.travelBack(key, at[0], at[1], d); } catch (Exception e) {
+                                AppLog.add(c, d.name + " (vuelta): " + e.getMessage());
+                            }
+                            d.error = "";
+                            AppLog.add(c, d.name + ": ida " + d.liveMin + " min (sin tráfico " + d.usualMin + "), vuelta "
+                                    + d.backMin + " min (sin tráfico " + d.backUsual + ")");
+                            p.edit().putString("rt_" + d.name, System.currentTimeMillis() + "," + d.liveMin + "," + d.usualMin + ","
+                                    + d.delayMin + "," + d.backMin + "," + d.backUsual + "," + d.backDelay).apply();
+                            break;
+                        } catch (Exception e) {
+                            d.error = e.getMessage() == null ? "error" : e.getMessage();
+                            AppLog.add(c, d.name + (attempt == 0 ? ": " + d.error + " (reintento)" : ": " + d.error));
                         }
-                        AppLog.add(c, d.name + ": ida " + d.liveMin + " min (habitual " + d.usualMin + "), vuelta "
-                                + d.backMin + " min (habitual " + d.backUsual + ")");
-                    } catch (Exception e) {
-                        d.error = e.getMessage() == null ? "error" : e.getMessage();
-                        AppLog.add(c, d.name + ": " + d.error);
+                    }
+                    if (!d.error.isEmpty()) {
+                        // Último dato bueno de menos de 2 h, marcado con «≈».
+                        String[] v = p.getString("rt_" + d.name, "").split(",");
+                        if (v.length == 7 && System.currentTimeMillis() - Long.parseLong(v[0]) < 2 * 3600_000L) {
+                            d.liveMin = Integer.parseInt(v[1]); d.usualMin = Integer.parseInt(v[2]); d.delayMin = Integer.parseInt(v[3]);
+                            d.backMin = Integer.parseInt(v[4]); d.backUsual = Integer.parseInt(v[5]); d.backDelay = Integer.parseInt(v[6]);
+                            d.cached = true;
+                            AppLog.add(c, d.name + ": uso el último dato bueno (" + d.liveMin + " min)");
+                        }
                     }
                 }
                 try {

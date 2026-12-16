@@ -220,7 +220,8 @@ async function route(a, b) {
   const u = `https://api.tomtom.com/routing/1/calculateRoute/${a[0]},${a[1]}:${b[0]},${b[1]}/json?key=${TT}&traffic=true&travelMode=car&routeType=fastest&computeTravelTimeFor=all`;
   const s = (await tt(u)).routes[0].summary;
   const live = s.liveTrafficIncidentsTravelTimeInSeconds ?? s.travelTimeInSeconds;
-  const usual = s.historicTrafficTravelTimeInSeconds ?? s.noTrafficTravelTimeInSeconds;
+  // Retraso frente al trayecto sin tráfico (el «habitual» de TomTom ya incluye la hora punta).
+  const usual = s.noTrafficTravelTimeInSeconds ?? s.historicTrafficTravelTimeInSeconds;
   const lm = Math.max(1, Math.round(live / 60)), um = Math.max(1, Math.round(usual / 60));
   return { min: lm, habitual: um, retraso: Math.max(0, lm - um), km: +(s.lengthInMeters / 1000).toFixed(1) };
 }
