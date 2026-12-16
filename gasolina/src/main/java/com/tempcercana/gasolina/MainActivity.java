@@ -24,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
-    private EditText ref, tag, province, radius, max, times;
+    private EditText ref, tag, province, radius, max, times, ghToken, ghRepo;
     private CheckBox enabled;
     private TextView status, log;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -63,6 +63,9 @@ public class MainActivity extends Activity {
         enabled.setChecked(p.getBoolean("enabled", true));
         root.addView(enabled);
         times = field(root, "Horas, separadas por comas", p.getString("times", "08:00, 14:00, 20:00"));
+        ghToken = field(root, "Token de GitHub para subir los precios a la web (vacío = no subir)", p.getString("gh_token", ""));
+        ghToken.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ghRepo = field(root, "Repositorio de la web", p.getString("gh_repo", WebUpload.DEFAULT_REPO));
 
         Button apply = new Button(this);
         apply.setText("Aplicar configuración");
@@ -193,6 +196,8 @@ public class MainActivity extends Activity {
         try { e.putInt("max", Math.max(1, Math.min(12, Integer.parseInt(max.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.putString("times", times.getText().toString().trim());
+        e.putString("gh_token", ghToken.getText().toString().trim());
+        e.putString("gh_repo", ghRepo.getText().toString().trim().isEmpty() ? WebUpload.DEFAULT_REPO : ghRepo.getText().toString().trim());
         e.apply();
     }
 

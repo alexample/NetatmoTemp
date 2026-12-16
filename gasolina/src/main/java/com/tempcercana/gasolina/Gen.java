@@ -75,6 +75,11 @@ final class Gen {
                     AppLog.add(app, "No se pudo copiar al portapapeles: " + e.getClass().getSimpleName());
                 }
             });
+            // 5) Subida a la web (si hay token de GitHub).
+            if (WebUpload.enabled(p)) {
+                try { AppLog.add(c, "Web: " + WebUpload.upload(c, WebUpload.build(g95, goa, radius))); }
+                catch (Exception e) { AppLog.add(c, "Web: no se pudieron subir los precios: " + e.getMessage()); }
+            }
             String sum = "GIF y texto guardados en Descargas/NetatmoTemp (" + g95.size() + " de gasolina, " + goa.size() + " de gasóleo)";
             AppLog.add(c, sum);
             return sum;

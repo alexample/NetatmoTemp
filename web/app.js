@@ -185,7 +185,7 @@ function renderCercanias() {
 function renderGasolina() {
   const d = D.gasolina;
   if (!d) return;
-  $('gR').textContent = `a menos de ${(d.radioM / 1000).toLocaleString('es-ES')} km · ${d.fecha ? 'precios del ' + d.fecha : hm(d.t)}${d.directo ? ' · directo del Ministerio' : ''}`;
+  $('gR').textContent = `a menos de ${(d.radioM / 1000).toLocaleString('es-ES')} km · ${d.fecha ? 'precios del ' + d.fecha : hm(d.t)}${d.directo ? ' · directo del Ministerio' : ''}${d.origen === 'app' ? ' · subidos por la app ' + dhm(d.t) : ''}`;
   for (const k of ['g95', 'goa']) {
     const list = (d[k] || []).slice(0, 8);
     $(k).innerHTML = list.length ? list.map((s, i) => {

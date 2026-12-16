@@ -56,6 +56,16 @@ jobs:
           [ -n "$d" ] && [ -f "$d/stop_times.txt" ] && echo "GTFS_DIR=$d" >> "$GITHUB_ENV"
           ls -la "$d" 2>/dev/null || true
 
+      # Datos que suben las apps del móvil (rama "datos"): de momento, los precios de gasolina.
+      - name: Datos de las apps
+        run: |
+          mkdir -p appdata
+          if git fetch -q --depth 1 origin datos 2>/dev/null; then
+            git show FETCH_HEAD:gasolina.json > appdata/gasolina.json 2>/dev/null || rm -f appdata/gasolina.json
+          fi
+          ls -la appdata
+          echo "APP_DATA_DIR=$PWD/appdata" >> "$GITHUB_ENV"
+
       # Estado entre ejecuciones (token de Netatmo cifrado, historial, precios anteriores).
       - uses: actions/cache/restore@v4
         with:

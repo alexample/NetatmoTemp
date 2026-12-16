@@ -337,7 +337,16 @@ async function gasolina() {
     }
     if (!j && a === 0) await sleep(10000);
   }
-  if (!j) throw lastErr;
+  if (!j) {
+    // El Ministerio bloquea a GitHub: se usan los precios que sube la app del móvil (rama "datos").
+    const f = process.env.APP_DATA_DIR && path.join(process.env.APP_DATA_DIR, 'gasolina.json');
+    if (f && fs.existsSync(f)) {
+      const a = JSON.parse(fs.readFileSync(f, 'utf8'));
+      log(`gasolina: uso los datos subidos por la app (${new Date(a.t).toISOString()})`);
+      return { ...a, origen: 'app' };
+    }
+    throw lastErr;
+  }
   const num = (s) => { const v = parseFloat(String(s || '').replace(',', '.')); return isFinite(v) && v > 0 ? v : NaN; };
   const R = cfg.gasolinaRadioM || 3000;
   const fuels = { g95: 'Precio Gasolina 95 E5', goa: 'Precio Gasoleo A' };
