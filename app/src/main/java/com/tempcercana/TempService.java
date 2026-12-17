@@ -276,6 +276,7 @@ public class TempService extends Service {
         if (ACTION_APPLY.equals(action)) {
             // Botón "Aplicar configuración": reprogramar las horas sin reiniciar nada más.
             scheduleX();
+            schedulePred();
             if (running) return START_STICKY;
         }
         if (ACTION_X_SOON.equals(action)) {
@@ -285,6 +286,12 @@ public class TempService extends Service {
             try { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, xAlarmIntent()); }
             catch (SecurityException e) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, xAlarmIntent()); }
             xStatus("prueba programada para " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(at)));
+            if (running) return START_STICKY;
+        }
+        if (ACTION_PRED.equals(action) || ACTION_PRED_NOW.equals(action)) {
+            // Previsión en texto del día: no depende de la estación, se hace ya en segundo plano.
+            new Thread(this::makePrediction).start();
+            if (ACTION_PRED.equals(action)) schedulePred();
             if (running) return START_STICKY;
         }
         if (ACTION_X.equals(action)) {
@@ -326,6 +333,7 @@ public class TempService extends Service {
 
         startLocationUpdates();
         scheduleX();
+        schedulePred();
         worker.post(this::update); // la propia actualización programa la siguiente
         return START_STICKY;
     }
@@ -1576,6 +1584,77 @@ public class TempService extends Service {
     }
 
     // --- Publicación programada en X: a las horas elegidas se prepara el GIF y un aviso que abre X ---
+    static final String ACTION_PRED = "com.tempcercana.PRED";
+    static final String ACTION_PRED_NOW = "com.tempcercana.PRED_NOW";
+    static final String PRED_FILE = "prediccion.txt";
+    static final String DEFAULT_PRED_TIMES = "07:30, 15:00";
+    static final String DEFAULT_PRED_PLACE = "#Alcorcón";
+
+    private PendingIntent predAlarmIntent() {
+        return PendingIntent.getForegroundService(this, 12, new Intent(this, TempService.class).setAction(ACTION_PRED),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Próxima hora de la previsión en texto (por defecto 07:30 y 15:00). */
+    private void schedulePred() {
+        AlarmManager am = getSystemService(AlarmManager.class);
+        am.cancel(predAlarmIntent());
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (!p.getBoolean("pred_enabled", true)) { p.edit().remove("pred_next").apply(); return; }
+        long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
+        for (String part : p.getString("pred_times", DEFAULT_PRED_TIMES).split("[,;\\s]+")) {
+            String[] hm = part.trim().split("[:.h]");
+            try {
+                int h = Integer.parseInt(hm[0].trim()), m = hm.length > 1 && !hm[1].isEmpty() ? Integer.parseInt(hm[1].trim()) : 0;
+                if (h < 0 || h > 23 || m < 0 || m > 59) continue;
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                cal.set(java.util.Calendar.HOUR_OF_DAY, h);
+                cal.set(java.util.Calendar.MINUTE, m);
+                cal.set(java.util.Calendar.SECOND, 0);
+                cal.set(java.util.Calendar.MILLISECOND, 0);
+                if (cal.getTimeInMillis() <= now + 30_000) cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+                next = Math.min(next, cal.getTimeInMillis());
+            } catch (Exception ignored) {}
+        }
+        if (next == Long.MAX_VALUE) { p.edit().remove("pred_next").apply(); return; }
+        p.edit().putString("pred_next", DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(next))).apply();
+        try {
+            boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, predAlarmIntent());
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, predAlarmIntent());
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, predAlarmIntent());
+        }
+    }
+
+    /** Escribe prediccion.txt (tuit con la previsión del día en Alcorcón) y lo copia al portapapeles. */
+    private void makePrediction() {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        android.os.PowerManager.WakeLock wl = null;
+        try {
+            wl = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "tempcercana:pred");
+            wl.acquire(2 * 60_000L);
+            double[] at = NetatmoClient.parseCoords(p.getString("pred_coords", ""));
+            if (at == null) at = new double[]{40.3458, -3.8249}; // Alcorcón (centro)
+            String place = p.getString("pred_place", DEFAULT_PRED_PLACE).trim();
+            String txt = DayForecast.text(DayForecast.fetch(at[0], at[1]), place);
+            if (txt == null) throw new Exception("sin datos de previsión");
+            GifWriter.saveDownload(this, txt.getBytes("UTF-8"), PRED_FILE, "text/plain");
+            p.edit().putString("pred_text", txt).putLong("pred_last", System.currentTimeMillis()).apply();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                try {
+                    getSystemService(android.content.ClipboardManager.class)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Previsión", txt));
+                } catch (Exception ignored) {}
+            });
+            AppLog.add(this, "Previsión del día guardada en Descargas/NetatmoTemp/" + PRED_FILE + " y copiada al portapapeles");
+        } catch (Exception e) {
+            AppLog.add(this, "Previsión del día: " + e.getMessage());
+        } finally {
+            if (wl != null && wl.isHeld()) wl.release();
+        }
+    }
+
     static final String ACTION_X = "com.tempcercana.XPOST";
     static final int X_NOTIF_ID = 5;
     private volatile boolean pendingX = false;

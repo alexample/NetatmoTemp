@@ -38,7 +38,8 @@ public class MainActivity extends Activity {
     private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
-    private EditText xTimes, camUrls, tweetPlace;
+    private EditText xTimes, camUrls, tweetPlace, predTimes, predPlace;
+    private CheckBox predEnabled;
     private TextView xText;
     private android.widget.RadioGroup viewMode, watchImage;
     private static final String[] VIEW_MODES = {
@@ -246,6 +247,29 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
+        TextView predTitle = new TextView(this);
+        predTitle.setText(Html.fromHtml("<br><b>Previsión del día en texto</b><br>Guarda Descargas/NetatmoTemp/"
+                + TempService.PRED_FILE + " (y lo copia al portapapeles) con la previsión de Open-Meteo: por la mañana, el día; "
+                + "por la tarde, lo que queda; desde las 20:00, el día siguiente.", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(predTitle);
+        predEnabled = new CheckBox(this);
+        predEnabled.setText("Generar la previsión a estas horas");
+        predEnabled.setChecked(p.getBoolean("pred_enabled", true));
+        root.addView(predEnabled);
+        predTimes = field(root, "Horas de la previsión", p.getString("pred_times", TempService.DEFAULT_PRED_TIMES), false);
+        predPlace = field(root, "Lugar en el texto de la previsión", p.getString("pred_place", TempService.DEFAULT_PRED_PLACE), false);
+        Button predNow = new Button(this);
+        predNow.setText("Generar la previsión ahora");
+        predNow.setOnClickListener(v -> {
+            save();
+            try {
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_PRED_NOW));
+                Toast.makeText(this, "Generando la previsión…", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+        root.addView(predNow);
         Button applyX = new Button(this);
         applyX.setText("Aplicar configuración (guardar y reprogramar horas)");
         applyX.setOnClickListener(v -> {
@@ -532,6 +556,9 @@ public class MainActivity extends Activity {
                 .putBoolean("x_enabled", xEnabled.isChecked())
                 .putBoolean("x_auto_open", xAutoOpen.isChecked())
                 .putString("x_times", xTimes.getText().toString().trim())
+                .putBoolean("pred_enabled", predEnabled.isChecked())
+                .putString("pred_times", predTimes.getText().toString().trim().isEmpty() ? TempService.DEFAULT_PRED_TIMES : predTimes.getText().toString().trim())
+                .putString("pred_place", predPlace.getText().toString().trim())
                 .putString("cam_urls", camUrls.getText().toString().trim())
                 .putString("tweet_place", tweetPlace.getText().toString().trim())
                 .apply();
