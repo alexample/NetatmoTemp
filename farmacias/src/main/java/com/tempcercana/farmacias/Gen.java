@@ -45,7 +45,7 @@ final class Gen {
             Bitmap pg = PharmGif.page(where, near, max, GW);
             int ph = pg.getHeight();
             // Segunda página: mapa (con las mismas farmacias numeradas) e información útil.
-            Bitmap info;
+            Bitmap infoPg;
             int n = Math.min(max, near.size());
             Tiles.MapImg map = null;
             if (n > 0) {
@@ -58,10 +58,10 @@ final class Gen {
                 int mw = Math.round(GW - 48 * u), mh = Math.round(ph - 108 * u - (5 * 30 * u + 12 * u) - 34 * u);
                 try { map = Tiles.box(a0, a1, o0, o1, mw, mh); } catch (Exception e) { AppLog.add(c, "Mapa no disponible: " + e.getMessage()); }
             }
-            info = PharmGif.infoPage(where, near, n, map, GW, ph);
+            infoPg = PharmGif.infoPage(where, near, n, map, GW, ph);
             List<Bitmap> pages = new ArrayList<>();
             pages.add(pg);
-            pages.add(info);
+            pages.add(infoPg);
             byte[] gif = GifWriter.encodeFlat(pages, 700);
             Uri u = GifWriter.save(c, gif, GIF);
             GifWriter.saveDownload(c, gif, GIF, "image/gif");
