@@ -43,10 +43,26 @@ final class Gen {
             String where = (tag.isEmpty() ? "" : tag + " · ") + "a menos de " + fmtKm(radius);
             int max = Math.max(1, Math.min(8, p.getInt("max", 6)));
             Bitmap pg = PharmGif.page(where, near, max, GW);
+            int ph = pg.getHeight();
+            // Segunda página: mapa (con las mismas farmacias numeradas) e información útil.
+            Bitmap info;
+            int n = Math.min(max, near.size());
+            Tiles.MapImg map = null;
+            if (n > 0) {
+                double a0 = 90, a1 = -90, o0 = 180, o1 = -180;
+                for (int i = 0; i < n; i++) {
+                    Pharm.Item it = near.get(i);
+                    a0 = Math.min(a0, it.lat); a1 = Math.max(a1, it.lat); o0 = Math.min(o0, it.lon); o1 = Math.max(o1, it.lon);
+                }
+                float u = GW / 600f;
+                int mw = Math.round(GW - 48 * u), mh = Math.round(ph - 108 * u - (5 * 30 * u + 12 * u) - 34 * u);
+                try { map = Tiles.box(a0, a1, o0, o1, mw, mh); } catch (Exception e) { AppLog.add(c, "Mapa no disponible: " + e.getMessage()); }
+            }
+            info = PharmGif.infoPage(where, near, n, map, GW, ph);
             List<Bitmap> pages = new ArrayList<>();
             pages.add(pg);
-            pages.add(pg); // X no acepta bien un GIF de un solo fotograma
-            byte[] gif = GifWriter.encodeFlat(pages, 500);
+            pages.add(info);
+            byte[] gif = GifWriter.encodeFlat(pages, 700);
             Uri u = GifWriter.save(c, gif, GIF);
             GifWriter.saveDownload(c, gif, GIF, "image/gif");
             String txt = tweet(tag, near);
