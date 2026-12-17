@@ -377,22 +377,28 @@ public class NetatmoClient {
 
     /** Igual que nearestWithUncached, pero guardando el resultado 30 min (salvo que te muevas más de 2 km). */
     public static Station nearestWith(Context c, double lat, double lon, String kind) throws Exception {
+        return nearestWith(c, lat, lon, kind, null);
+    }
+
+    /** Igual, sin contar la estación {@code excludeId} (p. ej. la elegida, si su barómetro falla). */
+    public static Station nearestWith(Context c, double lat, double lon, String kind, String excludeId) throws Exception {
+        String key = kind + "|" + (excludeId == null ? "" : excludeId);
         synchronized (extraCache) {
-            Object[] e = extraCache.get(kind);
+            Object[] e = extraCache.get(key);
             if (e != null && System.currentTimeMillis() - (Long) e[1] < 30 * 60_000L) {
                 float[] d = new float[1];
                 Location.distanceBetween(lat, lon, (Double) e[2], (Double) e[3], d);
                 if (d[0] < 2000) return e[0] == null ? null : ((Station) e[0]).copy();
             }
         }
-        Station s = nearestWithUncached(c, lat, lon, kind);
+        Station s = nearestWithUncached(c, lat, lon, kind, excludeId);
         synchronized (extraCache) {
-            extraCache.put(kind, new Object[]{s == null ? null : s.copy(), System.currentTimeMillis(), lat, lon});
+            extraCache.put(key, new Object[]{s == null ? null : s.copy(), System.currentTimeMillis(), lat, lon});
         }
         return s;
     }
 
-    private static Station nearestWithUncached(Context c, double lat, double lon, String kind) throws Exception {
+    private static Station nearestWithUncached(Context c, double lat, double lon, String kind, String excludeId) throws Exception {
         double[] deltas = {0.05}; // una sola consulta (~5 km): no ampliar la zona con más peticiones
         for (double d : deltas) {
             String url = PUBLIC_URL
@@ -414,9 +420,11 @@ public class NetatmoClient {
                 if (loc == null || loc.length() < 2) continue;
                 Station cand = new Station();
                 fillExtras(cand, measures);
-                long ts = "wind".equals(kind) ? windTs(measures) : rainTs(measures);
+                if (excludeId != null && !excludeId.isEmpty() && excludeId.equals(st.optString("_id", ""))) continue;
+                long ts = "wind".equals(kind) ? windTs(measures) : "rain".equals(kind) ? rainTs(measures) : 0;
                 if (ts > 0 && now - ts > MAX_AGE_S) continue; // dato viejo
                 boolean has = "wind".equals(kind) ? !Double.isNaN(cand.windStrength)
+                        : "pressure".equals(kind) ? !Double.isNaN(cand.pressure) && cand.pressure > 950 && cand.pressure < 1060
                         : !Double.isNaN(cand.rain60) || !Double.isNaN(cand.rain24) || !Double.isNaN(cand.rainLive);
                 if (!has) continue;
                 cand.lon = loc.optDouble(0);

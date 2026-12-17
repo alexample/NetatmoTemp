@@ -520,6 +520,7 @@ public class TempService extends Service {
             }
             lastTempValue = s.temp;
             lastIsEstimate = false;
+            fillFromNeighbours(s, loc.getLatitude(), loc.getLongitude());
             lcdHumidity = s.humidity;
             lcdDistance = s.distanceM;
             lcdPressure = s.pressure;
@@ -1859,6 +1860,47 @@ public class TempService extends Service {
                 .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
     }
 
+    /**
+     * Presión: siempre de la estación más cercana que no sea la elegida (su barómetro da un valor erróneo).
+     * Viento y lluvia: si la estación no los mide, de la estación cercana más próxima con dato reciente.
+     */
+    private void fillFromNeighbours(NetatmoClient.Station s, double lat, double lon) {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        try {
+            NetatmoClient.Station ps = NetatmoClient.nearestWith(this, lat, lon, "pressure", s.id);
+            if (ps != null) {
+                s.pressure = ps.pressure;
+                String src = ps.id == null ? "" : ps.id;
+                if (!src.equals(p.getString("pres_src", ""))) {
+                    p.edit().putString("pres_src", src).putLong("pres_since", System.currentTimeMillis()).apply();
+                    AppLog.add(this, String.format(Locale.getDefault(), "Presión: estación a %.0f m (%.1f hPa)", ps.distanceM, ps.pressure));
+                }
+            } else {
+                s.pressure = Double.NaN; // mejor sin dato que con el del barómetro erróneo
+            }
+        } catch (Exception e) {
+            s.pressure = Double.NaN;
+        }
+        lcdRainFrom = "";
+        if (Double.isNaN(s.rain60) && Double.isNaN(s.rain24) && Double.isNaN(s.rainLive)) {
+            try {
+                NetatmoClient.Station r = NetatmoClient.nearestWith(this, lat, lon, "rain");
+                if (r != null) { s.rain60 = r.rain60; s.rain24 = r.rain24; s.rainLive = r.rainLive; lcdRainFrom = r.id; }
+            } catch (Exception ignored) {}
+        }
+        if (Double.isNaN(s.windStrength)) {
+            try {
+                NetatmoClient.Station w = NetatmoClient.nearestWith(this, lat, lon, "wind");
+                if (w != null) {
+                    s.windStrength = w.windStrength; s.windAngle = w.windAngle;
+                    s.gustStrength = w.gustStrength; s.gustAngle = w.gustAngle;
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private volatile String lcdRainFrom = "";
+
     /** Texto del tuit y del informe: formato de ficha (hora, estado, temperatura, humedad, presión, lluvia…). */
     private String tweetText() {
         return statusText();
@@ -1917,12 +1959,19 @@ public class TempService extends Service {
         String humTxt = Double.isNaN(hum) ? "" : String.format(us, "💧 %.0f%%", hum);
 
         String pres = "";
-        double[] pc = history != null ? history.change(true) : null;
-        if (pc != null && !Double.isNaN(pc[1])) {
-            double d = pc[1], a = Math.abs(d);
-            int n = a < 1 ? 0 : a < 3 ? 1 : a < 6 ? 2 : 3;
-            String arr = n == 0 ? "➡️" : new String(new char[n]).replace("\0", d > 0 ? "↗️" : "↘️");
-            pres = (d >= 0 ? "📈" : "📉") + " (" + arr + ") ↘️24H";
+        if (!Double.isNaN(lcdPressure)) {
+            double[] pc = history != null ? history.change(true) : null;
+            // La diferencia solo si la presión lleva 24 h saliendo de la misma estación (cada barómetro tiene su desvío).
+            long since = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getLong("pres_since", 0);
+            boolean sameSrc = System.currentTimeMillis() - since >= 23 * 3600_000L;
+            if (pc != null && !Double.isNaN(pc[1]) && sameSrc) {
+                double d = pc[1], a = Math.abs(d);
+                int n = a < 1 ? 0 : a < 3 ? 1 : a < 6 ? 2 : 3;
+                String arr = n == 0 ? "➡️" : new String(new char[n]).replace("\0", d > 0 ? "↗️" : "↘️");
+                pres = String.format(us, "%s %.1fhPa |(%s %s%.1fhPa) ↘️24H", d >= 0 ? "📈" : "📉", lcdPressure, arr, d > 0.05 ? "+" : d < -0.05 ? "-" : "", a);
+            } else {
+                pres = String.format(us, "⏲️ %.1fhPa", lcdPressure);
+            }
         }
 
         String rain = "";
