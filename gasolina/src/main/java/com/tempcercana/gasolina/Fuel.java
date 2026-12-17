@@ -98,28 +98,36 @@ final class Fuel {
 
     /** Gasolineras de la provincia, con su distancia a (lat, lon). */
     static List<Station> fetch(Context c, String province, double lat, double lon) throws Exception {
-        // Dos servidores y dos intentos cada uno (el servicio da 503 a ratos).
-        String resp = null;
+        // Dos servidores y tres intentos cada uno (el servicio da 503 a ratos y el de respaldo a veces
+        // contesta "bien" pero con la lista vacía: eso también cuenta como fallo).
+        JSONArray arr = null;
         Exception last = null;
-        for (int attempt = 0; attempt < 2 && resp == null; attempt++) {
+        for (int attempt = 0; attempt < 3 && arr == null; attempt++) {
             for (String host : HOSTS) {
                 String url = host + "EstacionesTerrestres/FiltroProvincia/" + province.trim();
+                String h = new URL(url).getHost();
                 try {
-                    resp = get(url, true);
-                    if (!resp.trim().startsWith("{")) { last = new Exception("respuesta no JSON de " + new URL(url).getHost()); resp = null; continue; }
-                    AppLog.add(c, "Precios descargados de " + new URL(url).getHost());
+                    String resp = get(url, true);
+                    if (!resp.trim().startsWith("{")) { last = new Exception("respuesta no JSON de " + h); AppLog.add(c, last.getMessage()); continue; }
+                    JSONObject root = new JSONObject(resp);
+                    JSONArray a = root.optJSONArray("ListaEESSPrecio");
+                    if (a == null || a.length() == 0) {
+                        last = new Exception(h + " devolvió 0 gasolineras (" + root.optString("ResultadoConsulta", "?")
+                                + (root.optString("Nota", "").isEmpty() ? "" : ", " + root.optString("Nota")) + ")");
+                        AppLog.add(c, last.getMessage());
+                        continue;
+                    }
+                    AppLog.add(c, "Precios descargados de " + h + " (" + a.length() + " gasolineras, " + root.optString("Fecha", "") + ")");
+                    arr = a;
                     break;
                 } catch (Exception e) {
                     last = e;
                     AppLog.add(c, "Fallo: " + e.getMessage());
                 }
             }
-            if (resp == null && attempt == 0) Thread.sleep(15_000);
+            if (arr == null && attempt < 2) Thread.sleep(20_000);
         }
-        if (resp == null) throw last != null ? last : new Exception("Sin respuesta del Ministerio");
-        JSONObject root = new JSONObject(resp);
-        JSONArray arr = root.optJSONArray("ListaEESSPrecio");
-        if (arr == null) throw new Exception("Respuesta sin ListaEESSPrecio");
+        if (arr == null) throw last != null ? last : new Exception("Sin respuesta del Ministerio");
         List<Station> out = new ArrayList<>();
         float[] d = new float[1];
         for (int i = 0; i < arr.length(); i++) {
