@@ -85,9 +85,12 @@ final class Check {
             }
             List<Bitmap> pages = new ArrayList<>();
             pages.add(arr != null ? CardGif.stationsCard(line, targets, alerts, arr, minDelay) : CardGif.card(line, alerts, trains, minDelay));
-            // X no acepta bien un GIF de un solo fotograma: se repite la tarjeta (sigue viéndose fija).
-            if (pages.size() == 1) pages.add(pages.get(0));
-            byte[] gif = GifWriter.encodeFlat(pages, 500);
+            // Segunda página: el aviso completo (primero los nuevos). Sin avisos se repite el estado
+            // (X no acepta bien un GIF de un solo fotograma).
+            List<Renfe.Alert> ordered = new ArrayList<>(news);
+            for (Renfe.Alert a : alerts) if (!ordered.contains(a)) ordered.add(a);
+            pages.add(ordered.isEmpty() ? pages.get(0) : CardGif.alertCard(line, ordered));
+            byte[] gif = GifWriter.encodeFlat(pages, 600);
             try (java.io.FileOutputStream os = new java.io.FileOutputStream(new java.io.File(c.getFilesDir(), "ultimo.gif"))) {
                 os.write(gif);
             } catch (Exception ignored) {}

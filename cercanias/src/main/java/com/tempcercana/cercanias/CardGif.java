@@ -136,6 +136,70 @@ final class CardGif {
         return b;
     }
 
+    /** Página con el aviso (o avisos) de Renfe completo: el tamaño de letra se ajusta para que quepa entero. */
+    static Bitmap alertCard(String line, List<Renfe.Alert> alerts) {
+        Bitmap b = Bitmap.createBitmap(Math.round(W * K), Math.round(H * K), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.scale(K, K);
+        c.drawColor(BG);
+        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
+        float pad = 24;
+        Paint badge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        badge.setColor(LINE_COLOR);
+        c.drawRoundRect(new RectF(pad, 22, pad + 74, 70), 12, 12, badge);
+        Paint lt = text(med, 28, 0xFF111111);
+        lt.setTextAlign(Paint.Align.CENTER);
+        c.drawText(line.toUpperCase(ES).replace("C5", "C-5"), pad + 37, 56, lt);
+        c.drawText("📢 Aviso de Renfe", pad + 90, 46, text(med, 22, FG));
+        c.drawText(new SimpleDateFormat("dd/MM HH:mm", ES).format(new Date()), pad + 90, 68, text(reg, 14, SUB));
+        Paint sep = new Paint();
+        sep.setColor(0xFF1F242C);
+        c.drawRect(pad, 88, W - pad, 89, sep);
+
+        float top = 112, bottom = H - 36, maxW = W - 2 * pad;
+        // Mayor tamaño de letra con el que caben todos los avisos.
+        float size = 12;
+        for (float sz = 24; sz >= 12; sz -= 1) {
+            if (alertsHeight(alerts, sz, maxW, reg, med) <= bottom - top) { size = sz; break; }
+        }
+        float y = top;
+        Paint kp = text(med, Math.max(12, size * 0.8f), 0xFFFFD58A);
+        Paint kbg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        kbg.setColor(0xFF5B3C0C);
+        Paint tp = text(reg, size, FG);
+        float lh = size * 1.38f;
+        for (Renfe.Alert a : alerts) {
+            String k = a.kind();
+            if (!k.isEmpty()) {
+                float kh = kp.getTextSize() * 1.6f;
+                float kw = kp.measureText(k) + 16;
+                c.drawRoundRect(new RectF(pad, y, pad + Math.min(kw, maxW), y + kh), 6, 6, kbg);
+                c.drawText(k, pad + 8, y + kh * 0.7f, kp);
+                y += kh + 8;
+            }
+            for (String l : wrap(a.text.trim(), tp, maxW)) {
+                if (y + lh > bottom + lh * 0.3f) break;
+                c.drawText(l, pad, y + size, tp);
+                y += lh;
+            }
+            y += lh * 0.6f;
+        }
+        Paint foot = text(reg, 11, DIM);
+        c.drawText("Fuente: Renfe, datos abiertos en tiempo real (GTFS-RT)", pad, H - 14, foot);
+        return b;
+    }
+
+    private static float alertsHeight(List<Renfe.Alert> alerts, float size, float maxW, Typeface reg, Typeface med) {
+        Paint tp = text(reg, size, FG);
+        float kh = Math.max(12, size * 0.8f) * 1.6f + 8, h = 0;
+        for (Renfe.Alert a : alerts) {
+            if (!a.kind().isEmpty()) h += kh;
+            h += wrap(a.text.trim(), tp, maxW).size() * size * 1.38f + size * 1.38f * 0.6f;
+        }
+        return h;
+    }
+
     /** Tarjeta centrada en las estaciones vigiladas: próximos trenes en cada una, con su retraso. */
     static Bitmap stationsCard(String line, String targets, List<Renfe.Alert> alerts, List<Stations.Arrival> arr, int minDelay) {
         Bitmap b = Bitmap.createBitmap(Math.round(W * K), Math.round(H * K), Bitmap.Config.ARGB_8888);
