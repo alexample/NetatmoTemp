@@ -45,12 +45,26 @@ final class Gen {
             // 2) Precios.
             int radius = Math.max(500, p.getInt("radius_m", 3000));
             int max = Math.max(1, Math.min(12, p.getInt("max", 8)));
-            List<Fuel.Station> all = Fuel.fetch(c, p.getString("province", "28"), at[0], at[1]);
-            List<Fuel.Station> near = new ArrayList<>();
-            for (Fuel.Station s : all) if (s.distM <= radius) near.add(s);
-            AppLog.add(c, "Gasolineras: " + all.size() + " en la provincia, " + near.size() + " a menos de " + radius + " m");
-            List<Fuel.Row> g95 = Fuel.rows(c, near, Fuel.G95);
-            List<Fuel.Row> goa = Fuel.rows(c, near, Fuel.GOA);
+            List<Fuel.Row> g95 = new ArrayList<>(), goa = new ArrayList<>();
+            // Si el Ministerio devuelve la lista vacía o sin precios (le pasa a veces), se reintenta;
+            // nunca se publica un GIF o un texto vacío.
+            for (int attempt = 1; attempt <= 3; attempt++) {
+                List<Fuel.Station> all = Fuel.fetch(c, p.getString("province", "28"), at[0], at[1]);
+                List<Fuel.Station> near = new ArrayList<>();
+                for (Fuel.Station s : all) if (s.distM <= radius) near.add(s);
+                AppLog.add(c, "Gasolineras: " + all.size() + " en la provincia, " + near.size() + " a menos de " + radius + " m");
+                g95 = Fuel.rows(c, near, Fuel.G95);
+                goa = Fuel.rows(c, near, Fuel.GOA);
+                if (!g95.isEmpty() || !goa.isEmpty()) break;
+                if (attempt == 3) {
+                    String why = all.isEmpty() ? "el Ministerio ha devuelto la lista vacía"
+                            : near.isEmpty() ? "ninguna gasolinera a menos de " + radius + " m de la referencia (revisa la dirección)"
+                            : "las gasolineras cercanas no traen precio";
+                    throw new Exception("Sin precios (" + why + "): no se publica nada, se mantienen el GIF y el texto anteriores");
+                }
+                AppLog.add(c, "Sin precios: reintento en 1 minuto (" + attempt + "/2)");
+                Thread.sleep(60_000L);
+            }
             // 3) GIF: una página por carburante.
             String where = p.getString("tag", DEFAULT_TAG).trim();
             String sub = (where.isEmpty() ? "" : where + " · ") + "a menos de " + fmtKm(radius);
