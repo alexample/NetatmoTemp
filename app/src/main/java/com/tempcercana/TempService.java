@@ -1918,15 +1918,15 @@ public class TempService extends Service {
     /**
      * 🕒 |12:06H| 🌫️
      * #Alcorcón
-     * 🌡️ 9.8º |(↗️0.7º) ↘️1H |(↘️3.7º) ↘️24 horas
-     * Sensación term 🌬️🌡️ 9.1º
+     * 🌡️ 9.8° |(↗️0.7°) ↘️1H |(↘️3.7°) ↘️24 horas
+     * Sensación term 🌬️🌡️ 9.1°
      * 💧 81%
      * 📉 (↘️↘️↘️) ↘️24H
      * 🌧️   0.0mm |(0.0mm) ↘️1H|0.0mm mes|104.6mm año|
      * 💨 1.9Km/h N
      *
-     * 🔺13.2º 10:24 AM
-     * 🔻3.8º 8:19 AM
+     * 🔺13.2° 10:24 AM
+     * 🔻3.8° 8:19 AM
      */
     private String statusText() {
         Locale us = Locale.US;
@@ -1939,13 +1939,13 @@ public class TempService extends Service {
         String temp = "";
         if (!Double.isNaN(t)) {
             double[] ch = history != null ? history.change(false) : new double[]{Double.NaN, Double.NaN};
-            temp = String.format(us, "🌡️ %.1fº", t);
-            if (!Double.isNaN(ch[0])) temp += String.format(us, " |(%s%.1fº) ↘️1H", arrow(ch[0]), Math.abs(ch[0]));
+            temp = String.format(us, "🌡️ %.1f°", t);
+            if (!Double.isNaN(ch[0])) temp += String.format(us, " |(%s%.1f°) ↘️1H", arrow(ch[0]), Math.abs(ch[0]));
             double d24 = ch[1];
             if (Double.isNaN(d24) && lastFixLoc != null) {
                 try { d24 = WeatherClient.yesterdayDelta(lastFixLoc.getLatitude(), lastFixLoc.getLongitude()); } catch (Exception ignored) {}
             }
-            if (!Double.isNaN(d24)) temp += String.format(us, " |(%s%.1fº) ↘️24 horas", arrow(d24), Math.abs(d24));
+            if (!Double.isNaN(d24)) temp += String.format(us, " |(%s%.1f°) ↘️24 horas", arrow(d24), Math.abs(d24));
         }
 
         double hum = !Double.isNaN(lcdHumidity) ? lcdHumidity : (fc != null ? fc.curHum : Double.NaN);
@@ -1955,7 +1955,7 @@ public class TempService extends Service {
             // Temperatura aparente (Steadman / BoM): humedad y viento.
             double e = hum / 100 * 6.105 * Math.exp(17.27 * t / (237.7 + t));
             double ws = Double.isNaN(wind) ? 0 : wind / 3.6;
-            feels = String.format(us, "Sensación term 🌬️🌡️ %.1fº", t + 0.33 * e - 0.70 * ws - 4.00);
+            feels = String.format(us, "Sensación term 🌬️🌡️ %.1f°", t + 0.33 * e - 0.70 * ws - 4.00);
         }
         String humTxt = Double.isNaN(hum) ? "" : String.format(us, "💧 %.0f%%", hum);
 
@@ -1985,7 +1985,7 @@ public class TempService extends Service {
         double[] st = history != null ? history.statsTodayT() : null;
         if (st != null && st[2] - st[0] >= 0.05) {
             java.text.SimpleDateFormat ampm = new java.text.SimpleDateFormat("h:mm a", us);
-            mm = String.format(us, "🔺%.1fº %s\n🔻%.1fº %s", st[2], ampm.format(new Date((long) st[3])), st[0], ampm.format(new Date((long) st[1])));
+            mm = String.format(us, "🔺%.1f° %s\n🔻%.1f° %s", st[2], ampm.format(new Date((long) st[3])), st[0], ampm.format(new Date((long) st[1])));
         }
 
         // Si no cabe en 280, se quitan por este orden: sensación, presión, lluvia, viento, máx/mín, lugar.

@@ -32,7 +32,7 @@ android {
             minifyEnabled false
             // Firma la release con la clave de depuración para que el APK sea instalable directamente.
             def ks = System.getenv('ANDROID_KEYSTORE_FILE')
-            signingConfig (ks != null && new File(ks).exists()) ? signingConfigs.fija : signingConfigs.debug
+            signingConfig = (ks != null && new File(ks).exists()) ? signingConfigs.fija : signingConfigs.debug
         }
     }
 
