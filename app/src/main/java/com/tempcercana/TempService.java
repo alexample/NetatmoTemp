@@ -590,6 +590,7 @@ public class TempService extends Service {
                                 : (s.id == null || s.id.isEmpty() ? "estacion" : "estacion " + s.id),
                         s.temp, s.humidity, s.pressure, r1, s.rain24, wv);
             }
+            Backup.maybeExport(this); // copia de seguridad cada 6 h
             if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
             lastPlace = place;
             if (pendingX) prepareX();

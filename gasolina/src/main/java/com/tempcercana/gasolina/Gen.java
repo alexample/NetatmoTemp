@@ -28,6 +28,7 @@ final class Gen {
 
     /** Devuelve un resumen; los errores salen como excepción (y quedan en el registro). */
     static String run(Context c) throws Exception {
+        Backup.maybeExport(c); // copia de seguridad cada 6 h
         synchronized (LOCK) {
             SharedPreferences p = prefs(c);
             AppLog.add(c, "Generando…");

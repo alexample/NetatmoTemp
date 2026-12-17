@@ -32,6 +32,7 @@ final class Check {
     }
 
     static String run(Context c, boolean force) throws Exception {
+        Backup.maybeExport(c); // copia de seguridad cada 6 h
         synchronized (LOCK) {
             SharedPreferences p = prefs(c);
             String line = p.getString("line", "C5").trim().toUpperCase(Locale.ROOT).replace("-", "");

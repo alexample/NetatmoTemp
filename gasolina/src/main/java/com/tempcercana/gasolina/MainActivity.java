@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
         });
         root.addView(allFiles);
 
+        Backup.attach(this, root, () -> { Sched.schedule(this); recreate(); });
         status = new TextView(this);
         status.setPadding(0, pad, 0, 0);
         status.setTextIsSelectable(true);
@@ -199,6 +200,7 @@ public class MainActivity extends Activity {
         e.putString("gh_token", ghToken.getText().toString().trim());
         e.putString("gh_repo", ghRepo.getText().toString().trim().isEmpty() ? WebUpload.DEFAULT_REPO : ghRepo.getText().toString().trim());
         e.apply();
+        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void refresh() {
@@ -226,5 +228,11 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);
         root.addView(e);
         return e;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        Backup.onResult(this, requestCode, resultCode, data, () -> { Sched.schedule(this); recreate(); });
     }
 }

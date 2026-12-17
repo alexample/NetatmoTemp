@@ -171,6 +171,7 @@ public class MainActivity extends Activity {
         });
         root.addView(share);
 
+        Backup.attach(this, root, () -> { Sched.schedule(this); recreate(); });
         status = new TextView(this);
         status.setPadding(0, pad, 0, 0);
         status.setTextIsSelectable(true);
@@ -251,6 +252,7 @@ public class MainActivity extends Activity {
         e.putBoolean("inc_major", major.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();
+        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     /** Muestra el último GIF (solo lo vuelve a cargar si hay uno nuevo). */
@@ -306,5 +308,11 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);
         root.addView(e);
         return e;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        Backup.onResult(this, requestCode, resultCode, data, () -> { Sched.schedule(this); recreate(); });
     }
 }

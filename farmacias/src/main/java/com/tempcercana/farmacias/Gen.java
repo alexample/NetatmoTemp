@@ -27,6 +27,7 @@ final class Gen {
     }
 
     static String run(Context c) throws Exception {
+        Backup.maybeExport(c); // copia de seguridad cada 6 h
         synchronized (LOCK) {
             SharedPreferences p = prefs(c);
             AppLog.add(c, "Consultando farmacias de guardia…");

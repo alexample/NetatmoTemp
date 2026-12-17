@@ -10,15 +10,29 @@ android {
         applicationId 'com.tempcercana'
         minSdk 26
         targetSdk 35
-        versionCode 111
-        versionName '2.10'
+        versionCode 112
+        versionName '2.11'
+    }
+
+    // Firma fija (secretos de GitHub) para poder actualizar sin desinstalar; si no hay, la de depuración.
+    signingConfigs {
+        fija {
+            def ks = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (ks != null && new File(ks).exists()) {
+                storeFile file(ks)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
             // Firma la release con la clave de depuración para que el APK sea instalable directamente.
-            signingConfig signingConfigs.debug
+            def ks = System.getenv('ANDROID_KEYSTORE_FILE')
+            signingConfig (ks != null && new File(ks).exists()) ? signingConfigs.fija : signingConfigs.debug
         }
     }
 

@@ -24,7 +24,22 @@ jobs:
         with:
           gradle-version: 8.14.3
 
+      - name: Clave de firma
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Firma: clave fija"
+          else
+            echo "::warning::Sin secreto ANDROID_KEYSTORE_B64: se firma con la clave de depuración (hay que desinstalar para actualizar)"
+          fi
+
       - name: Compilar
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk NetatmoTemp.apk

@@ -127,6 +127,7 @@ public class MainActivity extends Activity {
         });
         root.addView(allFiles);
 
+        Backup.attach(this, root, () -> { Sched.schedule(this); recreate(); });
         status = new TextView(this);
         status.setPadding(0, pad, 0, 0);
         status.setTextIsSelectable(true);
@@ -181,6 +182,7 @@ public class MainActivity extends Activity {
         try { e.putInt("every_min", Math.max(5, Integer.parseInt(every.getText().toString().trim()))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.apply();
+        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void showPreview() {
@@ -224,5 +226,11 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);
         root.addView(e);
         return e;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        Backup.onResult(this, requestCode, resultCode, data, () -> { Sched.schedule(this); recreate(); });
     }
 }

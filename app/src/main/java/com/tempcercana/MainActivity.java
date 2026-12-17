@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
                 Html.FROM_HTML_MODE_COMPACT));
         help.setMovementMethod(LinkMovementMethod.getInstance());
         root.addView(help);
+        Backup.attach(this, root, this::recreate);
 
         clientId = field(root, "Client ID", p.getString("client_id", ""), false);
         clientSecret = field(root, "Client secret", p.getString("client_secret", ""), true);
@@ -411,6 +412,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (Backup.onResult(this, requestCode, resultCode, data, this::recreate)) return;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
@@ -535,6 +537,7 @@ public class MainActivity extends Activity {
                 .apply();
         shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
         NetatmoClient.resetThrottle(); // credenciales o ajustes nuevos: consultar a Netatmo de verdad
+        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void requestAndStart() {

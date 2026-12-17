@@ -65,6 +65,7 @@ final class Inc {
     }
 
     static String check(Context c) throws Exception {
+        Backup.maybeExport(c); // copia de seguridad cada 6 h
         synchronized (LOCK) {
             SharedPreferences p = Gen.prefs(c);
             String key = p.getString("tomtom_key", "").trim();

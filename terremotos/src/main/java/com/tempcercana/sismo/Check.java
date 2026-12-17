@@ -29,6 +29,7 @@ final class Check {
 
     /** force: genera el GIF del último terremoto aunque ya se hubiera avisado (botón de prueba). */
     static String run(Context c, boolean force) throws Exception {
+        Backup.maybeExport(c); // copia de seguridad cada 6 h
         synchronized (LOCK) {
             SharedPreferences p = prefs(c);
             double minMag = p.getFloat("min_mag", 2.5f);
