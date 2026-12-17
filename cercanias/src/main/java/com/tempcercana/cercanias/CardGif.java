@@ -272,6 +272,35 @@ final class CardGif {
         return head + (delays.isEmpty() ? "" : "\n" + delays);
     }
 
+    /**
+     * Texto del tuit: el aviso de Renfe tal cual (primero los nuevos), recortando lo justo para no pasar de 280.
+     * Sin avisos (solo al comprobar a mano) dice que no hay ninguno.
+     */
+    static String alertTweet(String line, List<Renfe.Alert> news, List<Renfe.Alert> all) {
+        String L = line.toUpperCase(ES).replace("C5", "C-5");
+        String head = "🚆 Cercanías " + L + " · " + new SimpleDateFormat("dd/MM HH:mm", ES).format(new Date());
+        String tags = "\n#CercaníasMadrid #" + L.replace("-", "");
+        List<Renfe.Alert> list = new ArrayList<>(news);
+        for (Renfe.Alert a : all) if (!list.contains(a)) list.add(a);
+        if (list.isEmpty()) return head + "\n✅ Sin avisos de Renfe en la línea" + tags;
+        for (int keep = list.size(); keep >= 1; keep--) {
+            for (int cut = 1000; cut >= 30; cut -= 5) {
+                StringBuilder b = new StringBuilder(head);
+                for (int i = 0; i < keep; i++) {
+                    Renfe.Alert a = list.get(i);
+                    String t = a.text.trim();
+                    if (t.length() > cut) t = t.substring(0, cut).trim() + "…";
+                    String k = a.kind();
+                    b.append("\n⚠️ ").append(k.isEmpty() ? "" : k + ": ").append(t);
+                }
+                String withTags = b + tags;
+                if (xLength(withTags) <= 280) return withTags;
+                if (xLength(b.toString()) <= 280 && cut <= 60) return b.toString();
+            }
+        }
+        return head;
+    }
+
     static int xLength(String s) {
         int n = 0;
         for (int i = 0; i < s.length(); ) {

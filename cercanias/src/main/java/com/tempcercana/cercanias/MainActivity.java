@@ -49,9 +49,9 @@ public class MainActivity extends Activity {
 
         TextView intro = new TextView(this);
         intro.setText(Html.fromHtml("<b>Cercanías C5</b><br>Cada pocos minutos mira los datos abiertos en tiempo real de "
-                + "Renfe Cercanías, centrado en los trenes que pasan por las estaciones vigiladas (Alcorcón y Las Retamas). Si hay un aviso nuevo de Renfe que afecta a la línea, o trenes con retraso por esas estaciones, genera un "
+                + "Renfe Cercanías, centrado en los trenes que pasan por las estaciones vigiladas (Alcorcón y Las Retamas). Solo cuando Renfe publica un aviso nuevo de la línea genera un "
                 + "GIF y un texto en Descargas/NetatmoTemp/" + Check.GIF + " y " + Check.TXT + " (también al portapapeles) "
-                + "y te avisa. Los retrasos no se repiten en una hora salvo que empeoren.", Html.FROM_HTML_MODE_COMPACT));
+                + "con el texto del aviso y te avisa. El GIF muestra además los próximos trenes y sus retrasos.", Html.FROM_HTML_MODE_COMPACT));
         root.addView(intro);
 
         preview = new ImageView(this);
@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
 
         line = field(root, "Línea (Madrid)", p.getString("line", "C5"));
         stations = field(root, "Estaciones vigiladas (separadas por comas)", p.getString("stations", Check.DEFAULT_STATIONS));
-        minDelay = field(root, "Publicar retrasos de (minutos o más)", String.valueOf(p.getInt("min_delay", 5)));
+        minDelay = field(root, "Marcar retraso en el GIF desde (minutos)", String.valueOf(p.getInt("min_delay", 5)));
         minDelay.setInputType(InputType.TYPE_CLASS_NUMBER);
         every = field(root, "Comprobar cada (minutos, 5 o más)", String.valueOf(p.getInt("every_min", 5)));
         every.setInputType(InputType.TYPE_CLASS_NUMBER);

@@ -70,27 +70,19 @@ final class Check {
             for (Iterator<String> it = seen.keys(); it.hasNext(); ) if (now - seen.optLong(it.next(), 0) > 7 * 86400_000L) it.remove();
             boolean baseline = !p.getBoolean("seen_init", false);
             int fresh = 0;
+            List<Renfe.Alert> news = new ArrayList<>();
             for (Renfe.Alert a : alerts) {
-                if (!seen.has(a.id)) fresh++;
+                if (!seen.has(a.id)) { fresh++; news.add(a); }
                 seen.put(a.id, now);
             }
             p.edit().putString("seen", seen.toString()).putBoolean("seen_init", true).putLong("check_last", now).apply();
-            if (baseline) fresh = 0;
-            // Retrasos: publicar si los hay y no se publicaron en la última hora (o han empeorado).
-            boolean delayNews = false;
-            if (late + canceled > 0) {
-                long lastPub = p.getLong("delay_pub", 0);
-                int lastMax = p.getInt("delay_max", 0);
-                delayNews = now - lastPub > 60 * 60_000L || maxMin >= lastMax + 5;
-            } else if (p.getLong("delay_pub", 0) > 0) {
-                p.edit().putLong("delay_pub", 0).putInt("delay_max", 0).apply(); // vuelta a la normalidad
-            }
-            if (!force && fresh == 0 && !delayNews) {
+            if (baseline) { fresh = 0; news.clear(); }
+            // Solo se publica cuando Renfe saca un aviso nuevo de la línea (los retrasos van en el GIF, pero no lo disparan).
+            if (!force && fresh == 0) {
                 String m = baseline ? "Vigilancia iniciada (los avisos actuales quedan como vistos)" : "Nada nuevo que publicar";
                 AppLog.add(c, m);
                 return m;
             }
-            if (delayNews) p.edit().putLong("delay_pub", now).putInt("delay_max", maxMin).apply();
             List<Bitmap> pages = new ArrayList<>();
             pages.add(arr != null ? CardGif.stationsCard(line, targets, alerts, arr, minDelay) : CardGif.card(line, alerts, trains, minDelay));
             // X no acepta bien un GIF de un solo fotograma: se repite la tarjeta (sigue viéndose fija).
@@ -101,7 +93,8 @@ final class Check {
             } catch (Exception ignored) {}
             GifWriter.save(c, gif, GIF);
             GifWriter.saveDownload(c, gif, GIF, "image/gif");
-            String txt = arr != null ? CardGif.stationsTweet(line, targets, alerts, arr, minDelay) : CardGif.tweet(line, alerts, trains, minDelay);
+            // Texto: el aviso de Renfe (primero los nuevos), recortado para no pasar de 280.
+            String txt = CardGif.alertTweet(line, news, alerts);
             GifWriter.saveDownload(c, txt.getBytes("UTF-8"), TXT, "text/plain");
             final Context app = c.getApplicationContext();
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
@@ -112,9 +105,8 @@ final class Check {
                 } catch (Exception ignored) {}
             });
             p.edit().putString("last_text", txt).putLong("last_ok", now).apply();
-            if (!force) notify(c, fresh > 0 ? "Aviso de Renfe en la " + line : "Retrasos en la " + line,
-                    fresh > 0 ? alerts.get(0).full() : late + " trenes con retraso por " + targets + " (máx. " + maxMin + " min)");
-            String m = (fresh > 0 ? fresh + " aviso(s) nuevo(s); " : "") + (delayNews ? "retrasos; " : "")
+            if (!force && !news.isEmpty()) notify(c, "Aviso de Renfe en la " + line, news.get(0).full());
+            String m = (fresh > 0 ? fresh + " aviso(s) nuevo(s); " : "")
                     + "GIF y texto guardados en Descargas/NetatmoTemp/" + GIF;
             AppLog.add(c, m);
             return m;
