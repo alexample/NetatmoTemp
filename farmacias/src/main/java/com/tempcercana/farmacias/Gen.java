@@ -33,58 +33,12 @@ final class Gen {
             String ref = p.getString("ref", DEFAULT_REF).trim();
             double[] at = Pharm.refPoint(c, ref.isEmpty() ? DEFAULT_REF : ref);
             int radius = Math.max(500, p.getInt("radius_m", 3000));
-            boolean debug = p.getBoolean("debug_html", true);
-
-            List<Pharm.Item> all = new ArrayList<>();
-            int blockedTowns = 0;
-            for (String town : p.getString("towns", DEFAULT_TOWNS).split(",")) {
-                if (town.trim().isEmpty()) continue;
-                String param = Pharm.townParam(town);
-                for (int page = 1; page <= 5; page++) {
-                    String url = String.format(Locale.ROOT, Pharm.BASE, java.net.URLEncoder.encode(param, "UTF-8"), page);
-                    Pharm.Page r = Pharm.fetch(url);
-                    if (debug && page == 1) {
-                        try { GifWriter.saveDownload(c, r.body.getBytes("UTF-8"), "farmacias_debug_" + param.replace(' ', '_') + ".html", "text/html"); }
-                        catch (Exception ignored) {}
-                    }
-                    if (Pharm.blocked(r)) {
-                        AppLog.add(c, town.trim() + ": el Colegio de Farmacéuticos bloquea la consulta (Cloudflare, HTTP " + r.code + "). No se puede leer desde la app.");
-                        blockedTowns++;
-                        break;
-                    }
-                    if (r.code != 200) { AppLog.add(c, town.trim() + ": HTTP " + r.code); break; }
-                    List<String> ls = Pharm.lines(r.body);
-                    List<Pharm.Item> found = Pharm.parse(ls, town.trim());
-                    AppLog.add(c, String.format(Locale.getDefault(), "%s (página %d): HTTP 200, %d KB, %d farmacias leídas",
-                            town.trim(), page, r.body.length() / 1024, found.size()));
-                    if (found.isEmpty() && page == 1) {
-                        // Pista para ajustar la lectura: el texto que hay cerca de "guardia".
-                        String txt = String.join(" | ", ls);
-                        int k = txt.toLowerCase(Locale.ROOT).indexOf("guardia");
-                        AppLog.add(c, "Texto de la página: " + txt.substring(Math.max(0, k - 100), Math.min(txt.length(), Math.max(0, k) + 400)));
-                    }
-                    all.addAll(found);
-                    if (found.isEmpty() || !r.body.contains("paginaActual=" + (page + 1))) break;
-                }
-            }
-            if (all.isEmpty()) {
-                String m = blockedTowns > 0 ? "Bloqueado por Cloudflare: no se pudo leer el buscador del Colegio"
-                        : "No se encontró ninguna farmacia en la página (manda el fichero farmacias_debug_*.html de Descargas/NetatmoTemp)";
-                AppLog.add(c, m);
-                throw new Exception(m);
-            }
-            // Distancias (dirección → coordenadas con OpenStreetMap).
-            List<Pharm.Item> near = new ArrayList<>();
-            int noGeo = 0;
-            for (Pharm.Item it : all) {
-                Pharm.geocode(c, it);
-                if (Double.isNaN(it.lat)) { noGeo++; continue; }
-                it.distM = Pharm.dist(at[0], at[1], it.lat, it.lon);
-                if (it.distM <= radius) near.add(it);
-            }
-            near.sort((x, y) -> Float.compare(x.distM, y.distM));
-            AppLog.add(c, all.size() + " de guardia, " + near.size() + " a menos de " + radius + " m" + (noGeo > 0 ? " (" + noGeo + " sin localizar)" : ""));
-
+            java.util.Set<String> towns = new java.util.HashSet<>();
+            for (String t : p.getString("towns", DEFAULT_TOWNS).split(",")) if (!t.trim().isEmpty()) towns.add(Pharm.townParam(t));
+            StringBuilder info = new StringBuilder();
+            List<Pharm.Item> near = Pharm.onDuty(c, at[0], at[1], radius, towns,
+                    Math.max(0, p.getInt("ahead_h", 12)), p.getBoolean("with24h", true), info);
+            AppLog.add(c, info.toString());
             String tag = p.getString("tag", DEFAULT_TAG).trim();
             String where = (tag.isEmpty() ? "" : tag + " · ") + "a menos de " + fmtKm(radius);
             int max = Math.max(1, Math.min(8, p.getInt("max", 6)));
@@ -127,9 +81,10 @@ final class Gen {
                 StringBuilder b = new StringBuilder(head);
                 for (int i = 0; i < n; i++) {
                     Pharm.Item it = items.get(i);
-                    b.append("\n📍 ").append(PharmGif.cap1(it.address)).append(" (").append(PharmGif.cap1(it.town))
+                    b.append("\n").append(it.guardNow ? "🟢 " : it.from != null ? "🕘 " : "⏺️ ")
+                            .append(PharmGif.cap1(it.address)).append(" (").append(PharmGif.cap1(it.town))
                             .append(String.format(l, ", %.1f km)", it.distM / 1000f));
-                    if (detail >= 2 && !it.hours.isEmpty()) b.append(" ").append(it.hours);
+                    if (detail >= 2 && !it.hours.isEmpty()) b.append(" · ").append(it.hours);
                     if (detail >= 1 && !it.phone.isEmpty()) b.append(" ☎ ").append(it.phone);
                 }
                 b.append("\n#farmaciasdeguardia #Alcorcón");

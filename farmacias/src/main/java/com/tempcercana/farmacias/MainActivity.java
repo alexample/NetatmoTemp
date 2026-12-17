@@ -25,7 +25,8 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private EditText ref, tag, towns, radius, max, times;
-    private CheckBox enabled, debug;
+    private CheckBox enabled, with24h;
+    private EditText ahead;
     private TextView status, log;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -45,10 +46,9 @@ public class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView intro = new TextView(this);
-        intro.setText(Html.fromHtml("<b>Farmacias de guardia</b> (versión de prueba)<br>Consulta el buscador del Colegio de "
+        intro.setText(Html.fromHtml("<b>Farmacias de guardia</b> <br>Consulta los datos del buscador del Colegio de "
                 + "Farmacéuticos de Madrid y genera un GIF con las farmacias de guardia más cercanas, en "
-                + "Descargas/NetatmoTemp/" + Gen.GIF + " (y el texto en " + Gen.TXT + "). Si el Colegio bloquea la consulta, "
-                + "el registro lo dirá.", Html.FROM_HTML_MODE_COMPACT));
+                + "Descargas/NetatmoTemp/" + Gen.GIF + " (y el texto en " + Gen.TXT + "), primero las que están de guardia ahora.", Html.FROM_HTML_MODE_COMPACT));
         root.addView(intro);
 
         ref = field(root, "Referencia: dirección o coordenadas (lat, lon)", p.getString("ref", Gen.DEFAULT_REF));
@@ -63,10 +63,12 @@ public class MainActivity extends Activity {
         enabled.setChecked(p.getBoolean("enabled", true));
         root.addView(enabled);
         times = field(root, "Horas, separadas por comas", p.getString("times", "09:00, 21:00"));
-        debug = new CheckBox(this);
-        debug.setText("Guardar la página recibida (farmacias_debug_*.html) para diagnóstico");
-        debug.setChecked(p.getBoolean("debug_html", true));
-        root.addView(debug);
+        ahead = field(root, "Incluir guardias que empiezan en las próximas horas (0 = solo las de ahora)", String.valueOf(p.getInt("ahead_h", 12)));
+        ahead.setInputType(InputType.TYPE_CLASS_NUMBER);
+        with24h = new CheckBox(this);
+        with24h.setText("Incluir también las farmacias abiertas 24 horas");
+        with24h.setChecked(p.getBoolean("with24h", true));
+        root.addView(with24h);
 
         Button apply = new Button(this);
         apply.setText("Aplicar configuración");
@@ -191,7 +193,8 @@ public class MainActivity extends Activity {
         e.putString("ref", ref.getText().toString().trim());
         e.putString("tag", tag.getText().toString().trim());
         e.putString("towns", towns.getText().toString().trim().isEmpty() ? Gen.DEFAULT_TOWNS : towns.getText().toString().trim());
-        e.putBoolean("debug_html", debug.isChecked());
+        e.putBoolean("with24h", with24h.isChecked());
+        try { e.putInt("ahead_h", Math.max(0, Math.min(48, Integer.parseInt(ahead.getText().toString().trim())))); } catch (Exception ignored) {}
         try { e.putInt("radius_m", Math.max(500, Math.min(50000, Integer.parseInt(radius.getText().toString().trim())))); } catch (Exception ignored) {}
         try { e.putInt("max", Math.max(1, Math.min(8, Integer.parseInt(max.getText().toString().trim())))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());

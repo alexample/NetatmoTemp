@@ -64,12 +64,20 @@ final class PharmGif {
             String nm = it.name.isEmpty() ? "Farmacia" : cap1(it.name);
             c.drawText(ellipsize(nm, name, w - 2 * pad - right), pad, y + 28 * u, name);
             c.drawText(ellipsize(cap1(it.address) + " · " + cap1(it.town), addr, w - 2 * pad - right), pad, y + 49 * u, addr);
-            String inf = (it.hours.isEmpty() ? "" : "🕘 " + it.hours) + (it.phone.isEmpty() ? "" : (it.hours.isEmpty() ? "" : "   ") + "📞 " + it.phone);
-            if (!inf.isEmpty()) c.drawText(ellipsize(inf, info, w - 2 * pad), pad, y + 68 * u, info);
+            String badge = it.guardNow ? "GUARDIA AHORA" : it.from != null ? "PRÓXIMA GUARDIA" : "24 H";
+            Paint bp = text(med, 11 * u, it.guardNow ? 0xFF0E1116 : FG);
+            Paint bb = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bb.setColor(it.guardNow ? ACCENT : 0xFF2A3440);
+            float bw = bp.measureText(badge) + 12 * u;
+            c.drawRoundRect(new RectF(pad, y + 56 * u, pad + bw, y + 72 * u), 4 * u, 4 * u, bb);
+            c.drawText(badge, pad + 6 * u, y + 68 * u, bp);
+            String inf = (it.hours.isEmpty() || it.hours.equals("24 horas") ? "" : it.hours)
+                    + (it.phone.isEmpty() ? "" : (it.hours.isEmpty() ? "" : "  ·  ") + "📞 " + it.phone);
+            if (!inf.isEmpty()) c.drawText(ellipsize(inf, info, w - 2 * pad - bw - 10 * u), pad + bw + 10 * u, y + 69 * u, info);
             if (!Float.isNaN(it.distM)) c.drawText(String.format(l, "%.1f km", it.distM / 1000f), w - pad, y + 30 * u, dist);
         }
         Paint foot = text(reg, 11 * u, DIM);
-        c.drawText(ellipsize("Fuente: Colegio Oficial de Farmacéuticos de Madrid · distancia en línea recta · confirma antes de ir",
+        c.drawText(ellipsize("Fuente: Colegio Oficial de Farmacéuticos de Madrid · distancia en línea recta · llama antes de ir",
                 foot, w - 2 * pad), pad, h - 16 * u, foot);
         return b;
     }

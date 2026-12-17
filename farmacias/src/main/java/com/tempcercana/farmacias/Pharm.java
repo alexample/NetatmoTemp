@@ -35,6 +35,8 @@ final class Pharm {
         String name = "", address = "", town = "", phone = "", hours = "";
         double lat = Double.NaN, lon = Double.NaN;
         float distM = Float.NaN;
+        boolean h24, guardNow;
+        java.time.LocalDateTime from, to;
     }
 
     static final class Page {
@@ -197,6 +199,96 @@ final class Pharm {
         float[] r = new float[1];
         android.location.Location.distanceBetween(aLat, aLon, bLat, bLon, r);
         return r[0];
+    }
+
+    static final String API = "https://www.cofm.es/rest/farmacias/es?direccion=";
+
+    /**
+     * Todas las farmacias del Colegio (JSON del propio buscador) y, de ellas, las de guardia ahora o en las
+     * próximas {@code aheadH} horas (y las de 24 h si se piden).
+     */
+    static List<Item> onDuty(Context c, double lat, double lon, int radius, java.util.Set<String> towns,
+                             int aheadH, boolean with24h, StringBuilder info) throws Exception {
+        Page r = fetch(API);
+        if (blocked(r)) throw new Exception("El Colegio de Farmacéuticos bloquea la consulta (Cloudflare, HTTP " + r.code + ")");
+        if (r.code != 200) throw new Exception("HTTP " + r.code + " del Colegio de Farmacéuticos");
+        JSONArray a = new JSONArray(r.body.trim());
+        java.time.ZoneId tz = java.time.ZoneId.of("Europe/Madrid");
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(tz);
+        java.time.LocalDateTime until = now.plusHours(aheadH);
+        List<Item> out = new ArrayList<>();
+        int guard = 0;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            String town = o.optString("poblacion", "");
+            if (!towns.isEmpty() && !towns.contains(townParam(town))) continue;
+            double la = parseD(o.optString("latitud", "")), lo = parseD(o.optString("longitud", ""));
+            if (Double.isNaN(la) || Double.isNaN(lo)) continue;
+            boolean h24 = o.optBoolean("servicio24h", false);
+            java.time.LocalDateTime[] g = guard(o.optString("horarioGuardia", ""), now, until);
+            if (g == null && !(with24h && h24)) continue;
+            if (g != null) guard++;
+            Item it = new Item();
+            it.name = o.optString("identificador", "").trim();
+            it.address = o.optString("direccion", "").trim();
+            it.town = town.trim();
+            it.phone = o.optString("telefono", "").trim();
+            it.lat = la;
+            it.lon = lo;
+            it.h24 = h24;
+            if (g != null) {
+                it.guardNow = !g[0].isAfter(now);
+                it.from = g[0];
+                it.to = g[1];
+                String d = o.optString("horarioGuardiaDesc", "").trim();
+                it.hours = !d.isEmpty() ? d : fmtRange(g[0], g[1], now);
+            } else {
+                it.guardNow = false;
+                it.hours = "24 horas";
+            }
+            it.distM = dist(lat, lon, la, lo);
+            if (it.distM <= radius) out.add(it);
+        }
+        // Primero las que están de guardia ahora, luego por distancia.
+        out.sort((x, y) -> x.guardNow != y.guardNow ? (x.guardNow ? -1 : 1) : Float.compare(x.distM, y.distM));
+        info.append(a.length()).append(" farmacias en el Colegio, ").append(guard).append(" de guardia en esos municipios, ")
+                .append(out.size()).append(" en el radio");
+        return out;
+    }
+
+    private static double parseD(String s) {
+        try { return Double.parseDouble(s.trim().replace(',', '.')); } catch (Exception e) { return Double.NaN; }
+    }
+
+    private static final java.time.format.DateTimeFormatter DT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm");
+
+    /**
+     * Turno de guardia que coincide con [now, until] ("2026-12-17 09:30-2026-12-18 09:30;…", como en la web del Colegio),
+     * o null.
+     */
+    static java.time.LocalDateTime[] guard(String spec, java.time.LocalDateTime now, java.time.LocalDateTime until) {
+        if (spec == null || spec.trim().isEmpty()) return null;
+        java.time.LocalDateTime[] best = null;
+        for (String part : spec.split(";")) {
+            String[] t = part.trim().split("-(?=\\d{4}-\\d{2}-\\d{2}\\s)");
+            if (t.length < 2) continue;
+            try {
+                java.time.LocalDateTime a = java.time.LocalDateTime.parse(t[0].trim().replaceAll("\\s+", " "), DT);
+                java.time.LocalDateTime b = java.time.LocalDateTime.parse(t[1].trim().replaceAll("\\s+", " "), DT);
+                if (!b.isAfter(a)) b = b.plusDays(1);
+                if (b.isAfter(now) && !a.isAfter(until) && (best == null || a.isBefore(best[0])))
+                    best = new java.time.LocalDateTime[]{a, b};
+            } catch (Exception ignored) {}
+        }
+        return best;
+    }
+
+    private static String fmtRange(java.time.LocalDateTime a, java.time.LocalDateTime b, java.time.LocalDateTime now) {
+        java.time.format.DateTimeFormatter hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+        java.time.format.DateTimeFormatter dhm = java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        boolean sameDay = a.toLocalDate().equals(now.toLocalDate());
+        return "Guardia " + (sameDay ? a.format(hm) : a.format(dhm)) + " – " + (b.toLocalDate().equals(a.toLocalDate()) ? b.format(hm) : b.format(dhm));
     }
 
     /** "lat, lon" en el texto. */
