@@ -53,14 +53,24 @@ final class Gen {
             String sub = (where.isEmpty() ? "" : where + " · ") + "a menos de " + fmtKm(radius);
             // Mismo alto en las dos páginas: el de la que tenga más filas.
             int slots = Math.max(1, Math.max(Math.min(max, g95.size()), Math.min(max, goa.size())));
+            // Histórico: se guarda en cada actualización y se copia a Descargas.
+            PriceHistory.Point avg = PriceHistory.add(c, g95, goa);
+            PriceHistory.export(c);
+            AppLog.add(c, String.format(Locale.US, "Histórico guardado · media 95: %.3f € (%d) · gasóleo: %.3f € (%d)",
+                    avg.g95.avg, avg.g95.n, avg.goa.avg, avg.goa.n));
+            List<PriceHistory.Point> hist = PriceHistory.load(c, 30);
+            Bitmap chart = FuelGif.chart(sub, hist, avg, 600, FuelGif.pageHeight(slots, 600));
+            // Precios y gráfica de la media, alternados.
             List<Bitmap> pages = new ArrayList<>();
             pages.add(FuelGif.page("Gasolina 95", sub, g95, slots, 600));
+            pages.add(chart);
             pages.add(FuelGif.page("Gasóleo A", sub, goa, slots, 600));
+            pages.add(chart);
             byte[] gif = GifWriter.encodeFlat(pages, 500);
             Uri u1 = GifWriter.save(c, gif, GIF);
             GifWriter.saveDownload(c, gif, GIF, "image/gif");
             // 4) Texto para X (280 caracteres).
-            String txt = tweet(where, g95, goa);
+            String txt = tweet(where, g95, goa, avg);
             GifWriter.saveDownload(c, txt.getBytes("UTF-8"), TXT, "text/plain");
             p.edit().putString("last_text", txt).putString("last_uri", u1 == null ? "" : u1.toString())
                     .putLong("last_ok", System.currentTimeMillis()).apply();
@@ -118,13 +128,19 @@ final class Gen {
         return String.format(l, "%.3f %s%s", r.price, brand, ch);
     }
 
-    static String tweet(String where, List<Fuel.Row> g95, List<Fuel.Row> goa) {
+    static String tweet(String where, List<Fuel.Row> g95, List<Fuel.Row> goa, PriceHistory.Point avg) {
         Locale l = new Locale("es", "ES");
         String head = "⛽ Gasolineras más baratas" + (where.isEmpty() ? "" : " cerca de " + where)
                 + " (" + new java.text.SimpleDateFormat("dd/MM HH:mm", l).format(new java.util.Date()) + ")";
+        String media = avg == null || (avg.g95.n == 0 && avg.goa.n == 0) ? ""
+                : "\n📊 Media: 95 " + (avg.g95.n == 0 ? "–" : String.format(l, "%.3f €", avg.g95.avg))
+                + " · gasóleo " + (avg.goa.n == 0 ? "–" : String.format(l, "%.3f €", avg.goa.avg));
+        for (int withAvg = 1; withAvg >= 0; withAvg--)
         for (int n = 4; n >= 1; n--) {
+            if (withAvg == 1 && n < 2) continue; // antes quitar la media que quedarse con una sola gasolinera
             for (int tag = 1; tag >= 0; tag--) {
                 StringBuilder b = new StringBuilder(head);
+                if (withAvg == 1) b.append(media);
                 b.append("\nGasolina 95: ");
                 for (int i = 0; i < Math.min(n, g95.size()); i++) b.append(i > 0 ? " · " : "").append(item(g95.get(i), l));
                 b.append("\nGasóleo A: ");

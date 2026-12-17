@@ -87,6 +87,131 @@ final class FuelGif {
         return b;
     }
 
+    static final int GOA_COL = 0xFF5AB0FF;
+
+    /** Alto de una página de precios con {@code max} filas (para que la gráfica mida lo mismo). */
+    static int pageHeight(int max, int w) {
+        float u = w / 600f;
+        return Math.round(104 * u + Math.max(1, max) * 60 * u + 44 * u);
+    }
+
+    /** Página con la media de cada carburante y su evolución (últimos días). */
+    static Bitmap chart(String where, List<PriceHistory.Point> pts, PriceHistory.Point now, int w, int h) {
+        float u = w / 600f;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(BG);
+        Locale l = new Locale("es", "ES");
+        Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
+        Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
+        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        float pad = 24 * u;
+
+        Paint cap = text(med, 13 * u, SUB);
+        cap.setLetterSpacing(0.12f);
+        c.drawText(ellipsize(where.toUpperCase(l), cap, w - 2 * pad - 120 * u), pad, 34 * u, cap);
+        Paint capR = text(med, 13 * u, SUB);
+        capR.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(new SimpleDateFormat("dd/MM HH:mm", l).format(new Date()), w - pad, 34 * u, capR);
+        c.drawText("📈 Precio medio", pad, 78 * u, text(med, 32 * u, FG));
+        Paint acc = new Paint();
+        acc.setColor(ACCENT);
+        c.drawRect(pad, 90 * u, pad + 48 * u, 93 * u, acc);
+
+        // Medias de ahora, con el cambio en 7 días.
+        float colW = (w - 2 * pad) / 2f;
+        statBlock(c, "Gasolina 95", now.g95, PriceHistory.avgAgo(pts, true, 7), ACCENT, pad, 128 * u, colW, u, l, light, reg, med);
+        statBlock(c, "Gasóleo A", now.goa, PriceHistory.avgAgo(pts, false, 7), GOA_COL, pad + colW, 128 * u, colW, u, l, light, reg, med);
+
+        // Gráfica.
+        float gx0 = pad + 44 * u, gx1 = w - pad, gy0 = 252 * u, gy1 = h - 70 * u;
+        Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
+        grid.setColor(0xFF232A33);
+        grid.setStrokeWidth(1 * u);
+        Paint ax = text(reg, 11 * u, DIM);
+        ax.setTextAlign(Paint.Align.RIGHT);
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (PriceHistory.Point p : pts) for (double v : new double[]{p.g95.avg, p.goa.avg}) {
+            if (Double.isNaN(v)) continue;
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+        }
+        Paint msg = text(reg, 15 * u, SUB);
+        if (lo > hi) {
+            c.drawText("La gráfica se irá completando con cada actualización", pad, (gy0 + gy1) / 2, msg);
+        } else {
+            double span = Math.max(0.02, hi - lo);
+            lo -= span * 0.12;
+            hi += span * 0.12;
+            for (int i = 0; i <= 3; i++) {
+                float y = gy1 - (gy1 - gy0) * i / 3f;
+                c.drawLine(gx0, y, gx1, y, grid);
+                c.drawText(String.format(l, "%.3f", lo + (hi - lo) * i / 3), gx0 - 6 * u, y + 4 * u, ax);
+            }
+            long t0 = pts.get(0).t, t1 = pts.get(pts.size() - 1).t;
+            if (t1 - t0 < 3600_000L) { t0 -= 3600_000L; t1 += 3600_000L; }
+            Paint xl = text(reg, 11 * u, DIM);
+            SimpleDateFormat df = new SimpleDateFormat(t1 - t0 > 2 * 86400_000L ? "dd/MM" : "dd/MM HH:mm", l);
+            xl.setTextAlign(Paint.Align.LEFT);
+            c.drawText(df.format(new Date(t0)), gx0, gy1 + 18 * u, xl);
+            xl.setTextAlign(Paint.Align.RIGHT);
+            c.drawText(df.format(new Date(t1)), gx1, gy1 + 18 * u, xl);
+            series(c, pts, true, ACCENT, t0, t1, lo, hi, gx0, gx1, gy0, gy1, u);
+            series(c, pts, false, GOA_COL, t0, t1, lo, hi, gx0, gx1, gy0, gy1, u);
+            if (pts.size() < 2) c.drawText("Un solo dato: la línea saldrá con la próxima actualización", pad, gy0 - 12 * u, text(reg, 12 * u, SUB));
+        }
+        Paint foot = text(reg, 11 * u, DIM);
+        int n = Math.max(now.g95.n, now.goa.n);
+        c.drawText(ellipsize("Media de " + n + " gasolineras del radio · histórico guardado en cada actualización · Fuente: Ministerio",
+                foot, w - 2 * pad), pad, h - 16 * u, foot);
+        return b;
+    }
+
+    private static void statBlock(Canvas c, String name, PriceHistory.Stat s, double ago, int col, float x, float y, float wid,
+                                  float u, Locale l, Typeface light, Typeface reg, Typeface med) {
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setColor(col);
+        c.drawCircle(x + 6 * u, y - 5 * u, 5 * u, dot);
+        c.drawText(name, x + 18 * u, y, text(med, 15 * u, SUB));
+        Paint big = text(light, 38 * u, FG);
+        c.drawText(s.n == 0 ? "–" : String.format(l, "%.3f €", s.avg), x, y + 46 * u, big);
+        Paint sub = text(med, 13 * u, DIM);
+        String t;
+        if (s.n == 0) t = "sin datos";
+        else if (Double.isNaN(ago)) t = String.format(l, "mín %.3f · máx %.3f", s.min, s.max);
+        else {
+            double d = s.avg - ago;
+            if (Math.abs(d) < 0.0005) t = "= igual que hace 7 días";
+            else { t = String.format(l, "%s %.3f € en 7 días", d < 0 ? "▼" : "▲", Math.abs(d)); sub.setColor(d < 0 ? DOWN : UP); }
+        }
+        c.drawText(ellipsize(t, sub, wid - 10 * u), x, y + 70 * u, sub);
+    }
+
+    private static void series(Canvas c, List<PriceHistory.Point> pts, boolean g95, int col, long t0, long t1, double lo, double hi,
+                               float gx0, float gx1, float gy0, float gy1, float u) {
+        Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        line.setColor(col);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeWidth(3 * u);
+        line.setStrokeCap(Paint.Cap.ROUND);
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setColor(col);
+        android.graphics.Path path = new android.graphics.Path();
+        boolean started = false;
+        float lx = 0, ly = 0;
+        for (PriceHistory.Point p : pts) {
+            double v = g95 ? p.g95.avg : p.goa.avg;
+            if (Double.isNaN(v)) continue;
+            float x = gx0 + (gx1 - gx0) * (float) ((p.t - t0) / (double) (t1 - t0));
+            float y = gy1 - (gy1 - gy0) * (float) ((v - lo) / (hi - lo));
+            if (!started) { path.moveTo(x, y); started = true; } else path.lineTo(x, y);
+            lx = x; ly = y;
+        }
+        if (!started) return;
+        c.drawPath(path, line);
+        c.drawCircle(lx, ly, 5 * u, dot);
+    }
+
     private static String day(long ms, Locale l) {
         return new SimpleDateFormat("dd/MM", l).format(new Date(ms));
     }
