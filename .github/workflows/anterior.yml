@@ -1,0 +1,41 @@
+name: Versión anterior
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit de la versión'
+        required: true
+      module:
+        description: 'Módulo (app, gasolina, trafico, terremotos, cercanias, farmacias)'
+        required: true
+      name:
+        description: 'Nombre del APK'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - name: Compilar
+        run: gradle :${{ inputs.module }}:assembleRelease --no-daemon
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp ${{ inputs.module }}/build/outputs/apk/release/${{ inputs.module }}-release.apk "${{ inputs.name }}"
+          gh release view anteriores -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create anteriores -R "$GITHUB_REPOSITORY" --title "Versiones anteriores" --notes "APK de versiones anteriores, recompiladas a petición."
+          gh release upload anteriores "${{ inputs.name }}" --clobber -R "$GITHUB_REPOSITORY"
