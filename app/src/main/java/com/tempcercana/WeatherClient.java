@@ -140,6 +140,32 @@ public class WeatherClient {
         }
     }
 
+    /** Lluvia diaria (mm) del modelo entre dos fechas "yyyy-MM-dd" (para completar el histórico de la estación). */
+    public static java.util.Map<String, Double> dailyPrecip(double lat, double lon, String from, String to) throws Exception {
+        String url = String.format(Locale.US,
+                "https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+                        + "&daily=precipitation_sum&timezone=Europe%%2FMadrid&start_date=%s&end_date=%s", lat, lon, from, to);
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(15000);
+        con.setReadTimeout(30000);
+        try {
+            if (con.getResponseCode() != 200) throw new Exception("Open-Meteo HTTP " + con.getResponseCode());
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (InputStream is = con.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            }
+            JSONObject d = new JSONObject(bos.toString("UTF-8")).getJSONObject("daily");
+            JSONArray t = d.getJSONArray("time"), v = d.getJSONArray("precipitation_sum");
+            java.util.Map<String, Double> out = new java.util.HashMap<>();
+            for (int i = 0; i < t.length(); i++) if (!v.isNull(i)) out.put(t.getString(i), v.getDouble(i));
+            return out;
+        } finally {
+            con.disconnect();
+        }
+    }
+
     /** Descripción en español del código WMO. */
     public static String describe(int code) {
         if (code == 0) return "Despejado";

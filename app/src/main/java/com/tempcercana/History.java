@@ -218,6 +218,46 @@ public class History {
         return mx >= mn ? new double[]{mn, mx} : null;
     }
 
+    /** Mínima y máxima de hoy con su hora: {mín, hora mín (ms), máx, hora máx (ms)} o null. */
+    public synchronized double[] statsTodayT() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        long from = cal.getTimeInMillis();
+        Sample ref = lastReal();
+        if (ref == null) return null;
+        double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        long tmn = 0, tmx = 0;
+        for (Sample s : recent) {
+            if (s.t < from || Double.isNaN(s.temp) || !sameSource(s, ref)) continue;
+            if (s.temp < mn) { mn = s.temp; tmn = s.t; }
+            if (s.temp > mx) { mx = s.temp; tmx = s.t; }
+        }
+        return mx >= mn ? new double[]{mn, tmn, mx, tmx} : null;
+    }
+
+    /** Lluvia por día de la estación (del histórico por horas): "yyyy-MM-dd" → {mm, horas con dato}. */
+    public synchronized java.util.Map<String, double[]> rainByDay() {
+        java.util.Map<String, double[]> out = new java.util.HashMap<>();
+        File f = file(HOURS);
+        if (!f.exists()) return out;
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                String[] p = line.split(";", -1);
+                if (p.length < 7 || p[0].length() < 10 || !Character.isDigit(p[0].charAt(0))) continue;
+                double v = parseNum(p[6]);
+                if (Double.isNaN(v)) continue;
+                double[] d = out.computeIfAbsent(p[0].substring(0, 10), k -> new double[2]);
+                d[0] += v;
+                d[1]++;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
     /** Mínima y máxima de las últimas 24 h: {mín, hora mín (ms), máx, hora máx (ms)} o null. */
     public synchronized double[] stats24() {
         long cutoff = System.currentTimeMillis() - 24 * HOUR;

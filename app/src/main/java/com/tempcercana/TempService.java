@@ -1621,7 +1621,7 @@ public class TempService extends Service {
      * Texto del tuit (máx. 280 caracteres de X): "Ahora tenemos X °C en <lugar>, N grados más/menos
      * que ayer a esta hora. En las próximas horas se prevé <cielo>, con temperaturas que … #tiempo".
      */
-    private String tweetText() {
+    private String legacyTweetText() {
         Locale l = new Locale("es", "ES");
         WeatherClient.Forecast fc = forecast;
         String where = tweetPlace();
@@ -1859,6 +1859,162 @@ public class TempService extends Service {
                 .putString("x_text", t.toString()).putString("x_uri", uri == null ? "" : uri.toString()).apply();
     }
 
+    /** Texto del tuit y del informe: formato de ficha (hora, estado, temperatura, humedad, presión, lluvia…). */
+    private String tweetText() {
+        return statusText();
+    }
+
+    private String hourlyReport(String tweet) {
+        return tweet;
+    }
+
+    private static String arrow(double d) {
+        return d > 0.05 ? "↗️" : d < -0.05 ? "↘️" : "➡️";
+    }
+
+    /**
+     * 🕒 |12:06H| 🌫️
+     * #Alcorcón
+     * 🌡️ 9.8º |(↗️0.7º) ↘️1H |(↘️3.7º) ↘️24 horas
+     * Sensación term 🌬️🌡️ 9.1º
+     * 💧 81%
+     * 📉 (↘️↘️↘️) ↘️24H
+     * 🌧️   0.0mm |(0.0mm) ↘️1H|0.0mm mes|104.6mm año|
+     * 💨 1.9Km/h N
+     *
+     * 🔺13.2º 10:24 AM
+     * 🔻3.8º 8:19 AM
+     */
+    private String statusText() {
+        Locale us = Locale.US;
+        WeatherClient.Forecast fc = forecast;
+        double t = lastTempValue;
+        String icon = fc != null ? WeatherClient.emoji(fc.code, fc.day) : "";
+        String head = "🕒 |" + new java.text.SimpleDateFormat("HH:mm", us).format(new Date()) + "H|" + (icon.isEmpty() ? "" : " " + icon);
+        String place = tweetPlace();
+
+        String temp = "";
+        if (!Double.isNaN(t)) {
+            double[] ch = history != null ? history.change(false) : new double[]{Double.NaN, Double.NaN};
+            temp = String.format(us, "🌡️ %.1fº", t);
+            if (!Double.isNaN(ch[0])) temp += String.format(us, " |(%s%.1fº) ↘️1H", arrow(ch[0]), Math.abs(ch[0]));
+            double d24 = ch[1];
+            if (Double.isNaN(d24) && lastFixLoc != null) {
+                try { d24 = WeatherClient.yesterdayDelta(lastFixLoc.getLatitude(), lastFixLoc.getLongitude()); } catch (Exception ignored) {}
+            }
+            if (!Double.isNaN(d24)) temp += String.format(us, " |(%s%.1fº) ↘️24 horas", arrow(d24), Math.abs(d24));
+        }
+
+        double hum = !Double.isNaN(lcdHumidity) ? lcdHumidity : (fc != null ? fc.curHum : Double.NaN);
+        double wind = !Double.isNaN(lcdWind) ? lcdWind : (fc != null ? fc.curWind : Double.NaN);
+        String feels = "";
+        if (!Double.isNaN(t) && !Double.isNaN(hum)) {
+            // Temperatura aparente (Steadman / BoM): humedad y viento.
+            double e = hum / 100 * 6.105 * Math.exp(17.27 * t / (237.7 + t));
+            double ws = Double.isNaN(wind) ? 0 : wind / 3.6;
+            feels = String.format(us, "Sensación term 🌬️🌡️ %.1fº", t + 0.33 * e - 0.70 * ws - 4.00);
+        }
+        String humTxt = Double.isNaN(hum) ? "" : String.format(us, "💧 %.0f%%", hum);
+
+        String pres = "";
+        double[] pc = history != null ? history.change(true) : null;
+        if (pc != null && !Double.isNaN(pc[1])) {
+            double d = pc[1], a = Math.abs(d);
+            int n = a < 1 ? 0 : a < 3 ? 1 : a < 6 ? 2 : 3;
+            String arr = n == 0 ? "➡️" : new String(new char[n]).replace("\0", d > 0 ? "↗️" : "↘️");
+            pres = (d >= 0 ? "📈" : "📉") + " (" + arr + ") ↘️24H";
+        }
+
+        String rain = "";
+        double[] rt = rainTotals();
+        if (rt != null) rain = String.format(us, "🌧️   %.1fmm |(%.1fmm) ↘️1H|%.1fmm mes|%.1fmm año|", rt[0], rt[1], rt[2], rt[3]);
+
+        String windTxt = Double.isNaN(wind) ? "" : String.format(us, "💨 %.1fKm/h%s", wind, lcdWindDir == null || lcdWindDir.isEmpty() ? "" : " " + lcdWindDir);
+
+        String mm = "";
+        double[] st = history != null ? history.statsTodayT() : null;
+        if (st != null && st[2] - st[0] >= 0.05) {
+            java.text.SimpleDateFormat ampm = new java.text.SimpleDateFormat("h:mm a", us);
+            mm = String.format(us, "🔺%.1fº %s\n🔻%.1fº %s", st[2], ampm.format(new Date((long) st[3])), st[0], ampm.format(new Date((long) st[1])));
+        }
+
+        // Si no cabe en 280, se quitan por este orden: sensación, presión, lluvia, viento, máx/mín, lugar.
+        String[] parts = {head, place, temp, feels, humTxt, pres, rain, windTxt, mm};
+        int[] dropOrder = {3, 5, 6, 7, 8, 1};
+        for (int k = 0; k <= dropOrder.length; k++) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < parts.length; i++) {
+                boolean dropped = false;
+                for (int j = 0; j < k; j++) if (dropOrder[j] == i) dropped = true;
+                if (dropped || parts[i].isEmpty()) continue;
+                if (i == 8 && b.length() > 0) b.append('\n'); // línea en blanco antes de máx/mín
+                if (b.length() > 0) b.append('\n');
+                b.append(parts[i]);
+            }
+            if (xLength(b.toString()) <= 280) return b.toString();
+        }
+        return head + (temp.isEmpty() ? "" : "\n" + temp);
+    }
+
+    /**
+     * Lluvia: {hoy, última hora, mes, año} en mm. Días de la estación (histórico por horas) y, los que falten,
+     * del modelo de Open-Meteo (una consulta al día). Null si no hay forma de saberlo.
+     */
+    private double[] rainTotals() {
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        String today = df.format(new Date());
+        java.util.Map<String, double[]> st = history != null ? history.rainByDay() : new java.util.HashMap<>();
+        double r1h = lcdRain60;
+        double[] td = st.get(today);
+        double rToday = (td != null ? td[0] : 0) + (Double.isNaN(r1h) ? 0 : r1h);
+        boolean stationRain = td != null || !Double.isNaN(r1h);
+        if (!stationRain) {
+            double r24 = history != null ? history.rain24() : Double.NaN;
+            if (!Double.isNaN(r24)) { rToday = r24; stationRain = true; }
+        }
+        // Base (días anteriores a hoy de este mes y año), guardada por día.
+        android.content.SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        double month, year;
+        if (today.equals(p.getString("rain_base_day", ""))) {
+            month = p.getFloat("rain_base_month", 0);
+            year = p.getFloat("rain_base_year", 0);
+        } else {
+            java.util.Map<String, Double> model = null;
+            if (lastFixLoc != null) {
+                try {
+                    String jan1 = today.substring(0, 4) + "-01-01";
+                    java.util.Calendar y = java.util.Calendar.getInstance();
+                    y.add(java.util.Calendar.DAY_OF_MONTH, -1);
+                    if (!today.equals(jan1))
+                        model = WeatherClient.dailyPrecip(lastFixLoc.getLatitude(), lastFixLoc.getLongitude(), jan1, df.format(y.getTime()));
+                } catch (Exception e) {
+                    AppLog.add(this, "Lluvia del año (Open-Meteo): " + e.getMessage());
+                }
+            }
+            if (model == null && st.isEmpty() && !today.endsWith("-01-01")) return stationRain ? new double[]{rToday, Double.isNaN(r1h) ? 0 : r1h, rToday, rToday} : null;
+            month = 0;
+            year = 0;
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.set(java.util.Calendar.DAY_OF_YEAR, 1);
+            int stationDays = 0, modelDays = 0;
+            while (!df.format(c.getTime()).equals(today)) {
+                String d = df.format(c.getTime());
+                double[] sd = st.get(d);
+                double v;
+                if (sd != null && sd[1] >= 20) { v = sd[0]; stationDays++; }
+                else if (model != null && model.containsKey(d)) { v = model.get(d); modelDays++; }
+                else v = 0;
+                year += v;
+                if (d.substring(0, 7).equals(today.substring(0, 7))) month += v;
+                c.add(java.util.Calendar.DAY_OF_MONTH, 1);
+            }
+            p.edit().putString("rain_base_day", today).putFloat("rain_base_month", (float) month).putFloat("rain_base_year", (float) year).apply();
+            AppLog.add(this, String.format(Locale.getDefault(), "Lluvia acumulada: %d días de la estación y %d del modelo (año %.1f mm hasta ayer)",
+                    stationDays, modelDays, year));
+        }
+        return new double[]{rToday, Double.isNaN(r1h) ? 0 : r1h, month + rToday, year + rToday};
+    }
+
     /** Lugar en los textos: el de Ajustes (p. ej. #Ensanchesur) o, si está vacío, el de la estación. */
     private String tweetPlace() {
         String fixed = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("tweet_place", DEFAULT_TWEET_PLACE).trim();
@@ -1890,7 +2046,7 @@ public class TempService extends Service {
      * Informe horario en formato tuit (máx. 280 caracteres de X): la frase de ahora y ayer, el estado
      * actual y la previsión cada 2 h. Si no cabe, se quitan horas por el final y luego detalles.
      */
-    private String hourlyReport(String tweet) {
+    private String legacyHourlyReport(String tweet) {
         Locale l = new Locale("es", "ES");
         WeatherClient.Forecast fc = forecast;
         // Primera frase del tuit: "Ahora tenemos X °C en …, N grados más/menos que ayer a esta hora."
