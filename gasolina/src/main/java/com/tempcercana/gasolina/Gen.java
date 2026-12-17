@@ -19,6 +19,8 @@ final class Gen {
     static final String DEFAULT_TAG = "#Ensanchesur";
     static final String GIF = "gasolina.gif", TXT = "gasolina.txt";
     private static final Object LOCK = new Object();
+    /** Ancho de los GIF (px). */
+    static final int GW = 900;
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(Fuel.PREFS, Context.MODE_PRIVATE);
@@ -59,12 +61,12 @@ final class Gen {
             AppLog.add(c, String.format(Locale.US, "Histórico guardado · media 95: %.3f € (%d) · gasóleo: %.3f € (%d)",
                     avg.g95.avg, avg.g95.n, avg.goa.avg, avg.goa.n));
             List<PriceHistory.Point> hist = PriceHistory.load(c, 30);
-            Bitmap chart = FuelGif.chart(sub, hist, avg, 600, FuelGif.pageHeight(slots, 600));
+            Bitmap chart = FuelGif.chart(sub, hist, avg, GW, FuelGif.pageHeight(slots, GW));
             // Precios y gráfica de la media, alternados.
             List<Bitmap> pages = new ArrayList<>();
-            pages.add(FuelGif.page("Gasolina 95", sub, g95, slots, 600));
+            pages.add(FuelGif.page("Gasolina 95", sub, g95, slots, GW));
             pages.add(chart);
-            pages.add(FuelGif.page("Gasóleo A", sub, goa, slots, 600));
+            pages.add(FuelGif.page("Gasóleo A", sub, goa, slots, GW));
             pages.add(chart);
             byte[] gif = GifWriter.encodeFlat(pages, 500);
             Uri u1 = GifWriter.save(c, gif, GIF);

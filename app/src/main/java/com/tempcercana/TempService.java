@@ -1525,7 +1525,7 @@ public class TempService extends Service {
                 d.dMin = fc.dMin;
                 d.dRain = fc.dRain;
             }
-            final int W = 600;
+            final int W = 900;
             Bitmap banner = ModernBanner.render(d, W);
             // Abajo se alternan el tiempo actual y la previsión por días (~6 s cada uno).
             Bitmap week = d.dDates != null && d.dDates.length > 0 ? ModernBanner.renderWeek(d, W) : null;
@@ -1539,7 +1539,7 @@ public class TempService extends Service {
                 gif = GifWriter.encode(one, week != null ? 600 : 100);
             } else {
                 // Foto: ~3 s fija; GIF animado: lo que dure (hasta ~4 s). Transición de ~1,5 s.
-                int speed = 28, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0, cycle = 0;
+                int speed = 42, trans = cams.size() > 1 ? (W + speed - 1) / speed : 0, cycle = 0;
                 int[] holds = new int[cams.size()];
                 for (int i = 0; i < cams.size(); i++) {
                     holds[i] = Math.max(43, cams.get(i).size());

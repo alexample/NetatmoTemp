@@ -77,7 +77,7 @@ final class Gen {
     }
     static final String GIF = "trafico.gif", TXT = "trafico.txt";
     private static final Object LOCK = new Object();
-    private static final int W = 600, TOP_H = 338;
+    private static final int W = 900, TOP_H = 507;
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(Traffic.PREFS, Context.MODE_PRIVATE);
@@ -196,7 +196,7 @@ final class Gen {
                 two.add(pInc);
                 gif = GifWriter.encode(two, 600);
             } else {
-                int speed = 28, trans = tops.size() > 1 ? (W + speed - 1) / speed : 0, cycle = 0;
+                int speed = 42, trans = tops.size() > 1 ? (W + speed - 1) / speed : 0, cycle = 0;
                 int[] holds = new int[tops.size()];
                 for (int i = 0; i < tops.size(); i++) {
                     holds[i] = Math.max(43, tops.get(i).size()) + (tops.get(i).size() == 1 ? 14 : 0);

@@ -131,21 +131,21 @@ final class Inc {
                 Traffic.Incident i = fresh.get(n);
                 Bitmap map = null;
                 try {
-                    map = Traffic.map(key, Double.isNaN(i.lat) ? at[0] : i.lat, Double.isNaN(i.lon) ? at[1] : i.lon, zoom, 600, 300, 0xFFFF3B3B);
+                    map = Traffic.map(key, Double.isNaN(i.lat) ? at[0] : i.lat, Double.isNaN(i.lon) ? at[1] : i.lon, zoom, 900, 450, 0xFFFF3B3B);
                 } catch (Exception e) {
                     AppLog.add(c, "Mapa de la incidencia: " + e.getMessage());
                 }
-                if (map == null) { map = Bitmap.createBitmap(600, 300, Bitmap.Config.ARGB_8888); map.eraseColor(0xFF1B1F24); }
-                pages.add(page(i, map, tag, n + 1, Math.min(4, fresh.size()), 600));
+                if (map == null) { map = Bitmap.createBitmap(900, 450, Bitmap.Config.ARGB_8888); map.eraseColor(0xFF1B1F24); }
+                pages.add(page(i, map, tag, n + 1, Math.min(4, fresh.size()), 900));
                 // Si hay una cámara de la DGT cerca (menos de 3 km), su imagen en otra página.
                 try {
                     Cams.Cam cam = Cams.nearest(c, Double.isNaN(i.lat) ? at[0] : i.lat, Double.isNaN(i.lon) ? at[1] : i.lon, i.road, 3000, true);
                     if (cam != null) {
-                        android.graphics.Bitmap shot = Traffic.camera(cam.img, 600, 300);
+                        android.graphics.Bitmap shot = Traffic.camera(cam.img, 900, 450);
                         String lab = "📷 Cámara DGT " + (cam.road.isEmpty() ? "" : cam.road + " ") + (cam.km.isEmpty() ? "" : "km " + cam.km + " ")
                                 + String.format(Locale.getDefault(), "· a %.1f km · %s", cam.distM / 1000f,
                                 new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
-                        pages.add(page(i, TrafficGif.label(shot, lab), tag, n + 1, Math.min(4, fresh.size()), 600));
+                        pages.add(page(i, TrafficGif.label(shot, lab), tag, n + 1, Math.min(4, fresh.size()), 900));
                         AppLog.add(c, "Cámara para la incidencia: " + cam.id + " (" + cam.road + ") a " + Math.round(cam.distM) + " m");
                     } else {
                         AppLog.add(c, "Sin cámara de la DGT de la " + i.road + " a menos de 3 km de la incidencia");

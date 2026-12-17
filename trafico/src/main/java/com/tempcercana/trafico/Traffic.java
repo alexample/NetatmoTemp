@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.location.Location;
 
 import org.json.JSONArray;
@@ -316,8 +317,10 @@ final class Traffic {
         double yt = (1 - Math.log(Math.tan(Math.toRadians(lat)) + 1 / Math.cos(Math.toRadians(lat))) / Math.PI) / 2 * n;
         int cx = (int) Math.floor(xt), cy = (int) Math.floor(yt);
         // Píxel del centro dentro del mosaico de 3x3 teselas (256 px).
-        double px = (xt - cx + 1) * 256, py = (yt - cy + 1) * 256;
-        Bitmap mosaic = Bitmap.createBitmap(768, 768, Bitmap.Config.ARGB_8888);
+        // Teselas de 512 px (TomTom las sirve con tileSize=512): más detalle para GIF anchos.
+        final int T = 512;
+        double px = (xt - cx + 1) * T, py = (yt - cy + 1) * T;
+        Bitmap mosaic = Bitmap.createBitmap(3 * T, 3 * T, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(mosaic);
         cv.drawColor(0xFF1B1F24);
         Paint flowPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -325,30 +328,32 @@ final class Traffic {
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++) {
                 int tx = cx + dx, ty = cy + dy;
-                float ox = (dx + 1) * 256, oy = (dy + 1) * 256;
+                RectF dst = new RectF((dx + 1) * T, (dy + 1) * T, (dx + 2) * T, (dy + 2) * T);
                 try {
-                    byte[] b = getBytes("https://api.tomtom.com/map/1/tile/basic/night/" + zoom + "/" + tx + "/" + ty + ".png?key=" + k);
+                    byte[] b = getBytes("https://api.tomtom.com/map/1/tile/basic/night/" + zoom + "/" + tx + "/" + ty + ".png?tileSize=512&key=" + k);
                     Bitmap t = BitmapFactory.decodeByteArray(b, 0, b.length);
-                    if (t != null) cv.drawBitmap(t, ox, oy, null);
+                    if (t != null) cv.drawBitmap(t, null, dst, flowPaint);
                 } catch (Exception ignored) {}
                 try {
-                    byte[] b = getBytes("https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/" + zoom + "/" + tx + "/" + ty + ".png?key=" + k);
+                    byte[] b = getBytes("https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/" + zoom + "/" + tx + "/" + ty + ".png?tileSize=512&key=" + k);
                     Bitmap t = BitmapFactory.decodeByteArray(b, 0, b.length);
-                    if (t != null) cv.drawBitmap(t, ox, oy, flowPaint);
+                    if (t != null) cv.drawBitmap(t, null, dst, flowPaint);
                 } catch (Exception ignored) {}
             }
-        // Recorte centrado, escalado para cubrir w x h.
-        float scale = Math.max(w / 512f, h / 512f);
+        // Recorte centrado (2 teselas de lado como máximo), escalado para cubrir w x h.
+        float scale = Math.max(w / (2f * T), h / (2f * T));
         float sw = w / scale, sh = h / scale;
-        int left = (int) Math.max(0, Math.min(768 - sw, px - sw / 2)), top = (int) Math.max(0, Math.min(768 - sh, py - sh / 2));
+        int left = (int) Math.max(0, Math.min(3 * T - sw, px - sw / 2)), top = (int) Math.max(0, Math.min(3 * T - sh, py - sh / 2));
         Bitmap crop = Bitmap.createBitmap(mosaic, left, top, (int) sw, (int) sh);
         Bitmap out = Bitmap.createScaledBitmap(crop, w, h, true);
+        crop.recycle();
+        mosaic.recycle();
         // Marca del punto de referencia.
         Canvas oc = new Canvas(out);
         Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         float mx = (float) ((px - left) * scale), my = (float) ((py - top) * scale);
-        float r = dotColor == 0xFF2D7DFF ? 1f : 1.8f;
-        if (r > 1) { dot.setColor(0x55FF3B3B); oc.drawCircle(mx, my, 26, dot); }
+        float r = (dotColor == 0xFF2D7DFF ? 1f : 1.8f) * w / 600f;
+        if (dotColor != 0xFF2D7DFF) { dot.setColor(0x55FF3B3B); oc.drawCircle(mx, my, 26 * w / 600f, dot); }
         dot.setColor(0xFFFFFFFF);
         oc.drawCircle(mx, my, 9 * r, dot);
         dot.setColor(dotColor);

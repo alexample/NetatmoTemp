@@ -19,6 +19,8 @@ final class CardGif {
     static final int BG = 0xFF0E1116, FG = 0xFFF2F4F7, SUB = 0xFF8B93A1, DIM = 0xFF5D6573, ROW = 0xFF161B22,
             GOOD = 0xFF3DDC84, WARN = 0xFFFFB04A, BAD = 0xFFFF5C5C, LINE_COLOR = 0xFFF2C200; // C-5: amarillo
     static final int W = 600, H = 600;
+    /** Escala de salida: se dibuja en 600 px lógicos y se guarda a 900 px. */
+    static final float K = 1.5f;
     private static final Locale ES = new Locale("es", "ES");
 
     static Paint text(Typeface tf, float size, int color) {
@@ -50,8 +52,9 @@ final class CardGif {
     }
 
     static Bitmap card(String line, List<Renfe.Alert> alerts, List<Renfe.Train> trains, int minDelayMin) {
-        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(Math.round(W * K), Math.round(H * K), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
+        c.scale(K, K);
         c.drawColor(BG);
         Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -135,8 +138,9 @@ final class CardGif {
 
     /** Tarjeta centrada en las estaciones vigiladas: próximos trenes en cada una, con su retraso. */
     static Bitmap stationsCard(String line, String targets, List<Renfe.Alert> alerts, List<Stations.Arrival> arr, int minDelay) {
-        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(Math.round(W * K), Math.round(H * K), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
+        c.scale(K, K);
         c.drawColor(BG);
         Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);

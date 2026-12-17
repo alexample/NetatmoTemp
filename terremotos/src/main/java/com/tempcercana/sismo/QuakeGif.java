@@ -20,6 +20,8 @@ final class QuakeGif {
 
     static final int BG = 0xFF0E1116, FG = 0xFFF2F4F7, SUB = 0xFF8B93A1, DIM = 0xFF5D6573, LINE = 0xFF1F242C;
     static final int W = 600, MAP_H = 330, CARD_H = 250;
+    /** Escala de salida: se dibuja en 600 px lógicos y se guarda a 900 px. */
+    static final float K = 1.5f;
     private static final Locale ES = new Locale("es", "ES");
 
     static int magColor(double m) {
@@ -159,15 +161,16 @@ final class QuakeGif {
 
     /** Página con un mapa arriba (y el epicentro marcado) y la ficha del terremoto abajo. */
     static Bitmap page(Quakes.MapImg m, Quakes.Quake q, String mapLabel, boolean rings) {
-        Bitmap b = Bitmap.createBitmap(W, MAP_H + CARD_H, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(Math.round(W * K), Math.round((MAP_H + CARD_H) * K), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
+        c.scale(K, K);
         c.drawColor(BG);
         Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
         Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
         int col = magColor(q.mag);
         if (m != null) {
-            c.drawBitmap(m.bmp, 0, 0, null);
+            c.drawBitmap(m.bmp, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
             float x = m.x(q.lon), y = m.y(q.lat);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             if (rings) {
@@ -222,8 +225,9 @@ final class QuakeGif {
     /** Gráfica: magnitud de los terremotos de los últimos días, con el nuevo resaltado. */
     static Bitmap chart(List<Quakes.Quake> all, Quakes.Quake q, int days) {
         int h = MAP_H + CARD_H;
-        Bitmap b = Bitmap.createBitmap(W, h, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(Math.round(W * K), Math.round(h * K), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
+        c.scale(K, K);
         c.drawColor(BG);
         Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
