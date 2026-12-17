@@ -93,7 +93,9 @@ final class Check {
             if (delayNews) p.edit().putLong("delay_pub", now).putInt("delay_max", maxMin).apply();
             List<Bitmap> pages = new ArrayList<>();
             pages.add(arr != null ? CardGif.stationsCard(line, targets, alerts, arr, minDelay) : CardGif.card(line, alerts, trains, minDelay));
-            byte[] gif = GifWriter.encodeFlat(pages, 100);
+            // X no acepta bien un GIF de un solo fotograma: se repite la tarjeta (sigue viéndose fija).
+            if (pages.size() == 1) pages.add(pages.get(0));
+            byte[] gif = GifWriter.encodeFlat(pages, 500);
             try (java.io.FileOutputStream os = new java.io.FileOutputStream(new java.io.File(c.getFilesDir(), "ultimo.gif"))) {
                 os.write(gif);
             } catch (Exception ignored) {}
