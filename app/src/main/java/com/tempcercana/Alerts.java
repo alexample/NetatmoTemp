@@ -33,8 +33,8 @@ final class Alerts {
         String levelName() { return level >= 4 ? "rojo" : level == 3 ? "naranja" : level == 2 ? "amarillo" : "verde"; }
         String levelEmoji() { return level >= 4 ? "🔴" : level == 3 ? "🟠" : level == 2 ? "🟡" : "🟢"; }
         int color() { return level >= 4 ? 0xFFE5322D : level == 3 ? 0xFFFF8A1F : level == 2 ? 0xFFFFD21F : 0xFF3DDC84; }
-        String typeName() { return typeName(type); }
-        String typeEmoji() { return typeEmoji(type); }
+        String typeName() { return Alerts.typeName(type); }
+        String typeEmoji() { return Alerts.typeEmoji(type); }
     }
 
     static String typeName(int t) {
