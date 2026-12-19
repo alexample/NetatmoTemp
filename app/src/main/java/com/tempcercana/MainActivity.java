@@ -38,8 +38,8 @@ public class MainActivity extends Activity {
     private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
-    private EditText xTimes, camUrls, tweetPlace, predTimes, predPlace;
-    private CheckBox predEnabled;
+    private EditText xTimes, camUrls, tweetPlace, predTimes, predPlace, alertZone;
+    private CheckBox predEnabled, alertEnabled;
     private TextView xText;
     private android.widget.RadioGroup viewMode, watchImage;
     private static final String[] VIEW_MODES = {
@@ -270,6 +270,29 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(predNow);
+        TextView alertTitle = new TextView(this);
+        alertTitle.setText(Html.fromHtml("<br><b>Avisos de AEMET</b><br>Cada 30 min mira los avisos de la zona. Si hay uno nuevo "
+                + "(amarillo, naranja o rojo) guarda Descargas/NetatmoTemp/" + TempService.ALERT_GIF + " y " + TempService.ALERT_TXT
+                + ", lo copia al portapapeles y avisa. Mientras dure, sale en la cabecera del informe programado. "
+                + "Zona ES219 = Metropolitana y Henares (Alcorcón).", Html.FROM_HTML_MODE_COMPACT));
+        root.addView(alertTitle);
+        alertEnabled = new CheckBox(this);
+        alertEnabled.setText("Vigilar avisos meteorológicos");
+        alertEnabled.setChecked(p.getBoolean("alert_enabled", true));
+        root.addView(alertEnabled);
+        alertZone = field(root, "Zona de aviso (código MeteoAlarm)", p.getString("alert_zone", Alerts.DEFAULT_ZONE), false);
+        Button alertNow = new Button(this);
+        alertNow.setText("Comprobar avisos ahora (genera el GIF si hay alguno)");
+        alertNow.setOnClickListener(v -> {
+            save();
+            try {
+                startForegroundService(new Intent(this, TempService.class).setAction(TempService.ACTION_ALERT_NOW));
+                Toast.makeText(this, "Comprobando avisos…", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "No se pudo: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+        root.addView(alertNow);
         Button applyX = new Button(this);
         applyX.setText("Aplicar configuración (guardar y reprogramar horas)");
         applyX.setOnClickListener(v -> {
@@ -557,6 +580,8 @@ public class MainActivity extends Activity {
                 .putBoolean("x_auto_open", xAutoOpen.isChecked())
                 .putString("x_times", xTimes.getText().toString().trim())
                 .putBoolean("pred_enabled", predEnabled.isChecked())
+                .putBoolean("alert_enabled", alertEnabled.isChecked())
+                .putString("alert_zone", alertZone.getText().toString().trim().isEmpty() ? Alerts.DEFAULT_ZONE : alertZone.getText().toString().trim().toUpperCase())
                 .putString("pred_times", predTimes.getText().toString().trim().isEmpty() ? TempService.DEFAULT_PRED_TIMES : predTimes.getText().toString().trim())
                 .putString("pred_place", predPlace.getText().toString().trim())
                 .putString("cam_urls", camUrls.getText().toString().trim())

@@ -288,6 +288,12 @@ public class TempService extends Service {
             xStatus("prueba programada para " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(at)));
             if (running) return START_STICKY;
         }
+        if (ACTION_ALERT_NOW.equals(action)) {
+            new Thread(() -> {
+                try { checkAlerts(true); } catch (Exception e) { AppLog.add(this, "Avisos de AEMET: " + e.getMessage()); }
+            }).start();
+            if (running) return START_STICKY;
+        }
         if (ACTION_PRED.equals(action) || ACTION_PRED_NOW.equals(action)) {
             // Previsión en texto del día: no depende de la estación, se hace ya en segundo plano.
             new Thread(this::makePrediction).start();
@@ -599,6 +605,7 @@ public class TempService extends Service {
                         s.temp, s.humidity, s.pressure, r1, s.rain24, wv);
             }
             Backup.maybeExport(this); // copia de seguridad cada 6 h
+            maybeCheckAlerts(); // avisos de AEMET cada 30 min
             if (getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("gif_auto", false)) makeBanner(false);
             lastPlace = place;
             if (pendingX) prepareX();
@@ -1584,6 +1591,7 @@ public class TempService extends Service {
     }
 
     // --- Publicación programada en X: a las horas elegidas se prepara el GIF y un aviso que abre X ---
+    static final String ACTION_ALERT_NOW = "com.tempcercana.ALERT_NOW";
     static final String ACTION_PRED = "com.tempcercana.PRED";
     static final String ACTION_PRED_NOW = "com.tempcercana.PRED_NOW";
     static final String PRED_FILE = "prediccion.txt";
@@ -1981,6 +1989,114 @@ public class TempService extends Service {
 
     private volatile String lcdRainFrom = "";
 
+    static final String ALERT_GIF = "alerta.gif", ALERT_TXT = "alerta.txt";
+
+    /** Comprueba los avisos de AEMET como mucho cada 30 min (en el hilo de trabajo). */
+    private void maybeCheckAlerts() {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (!p.getBoolean("alert_enabled", true)) return;
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("alert_last_check", 0) < 30 * 60_000L) return;
+        p.edit().putLong("alert_last_check", now).apply();
+        try { checkAlerts(false); } catch (Exception e) { AppLog.add(this, "Avisos de AEMET: " + e.getMessage()); }
+    }
+
+    /**
+     * Lee los avisos de la zona; si hay uno nuevo (o sube de nivel) genera alerta.gif y alerta.txt, los copia
+     * y avisa. Guarda la cabecera para el informe programado.
+     */
+    void checkAlerts(boolean force) throws Exception {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        String zone = p.getString("alert_zone", Alerts.DEFAULT_ZONE).trim().toUpperCase(Locale.ROOT);
+        List<Alerts.Alert> all = Alerts.fetch(this, zone.isEmpty() ? Alerts.DEFAULT_ZONE : zone);
+        long now = System.currentTimeMillis();
+        // Cabecera: avisos en vigor o que empiezan en las próximas 24 h.
+        StringBuilder hdr = new StringBuilder();
+        long until = 0;
+        for (Alerts.Alert a : all) {
+            if (a.onset > now + 24 * 3600_000L) continue;
+            if (hdr.length() > 0) hdr.append("\n");
+            hdr.append("⚠️").append(a.levelEmoji()).append(" Aviso ").append(a.levelName()).append(" por ").append(a.typeName())
+                    .append(" · ").append(Alerts.when(a));
+            until = Math.max(until, a.expires);
+        }
+        p.edit().putString("alert_header", hdr.toString()).putLong("alert_until", until).apply();
+        if (all.isEmpty()) {
+            if (!p.getString("alert_seen", "{}").equals("{}")) AppLog.add(this, "Avisos de AEMET: ya no hay avisos en " + zone);
+            p.edit().putString("alert_seen", "{}").apply();
+            if (force) AppLog.add(this, "Avisos de AEMET: ninguno en vigor en " + zone);
+            return;
+        }
+        org.json.JSONObject seen = new org.json.JSONObject(p.getString("alert_seen", "{}"));
+        org.json.JSONObject nowSeen = new org.json.JSONObject();
+        boolean fresh = force;
+        for (Alerts.Alert a : all) {
+            String key = a.id.isEmpty() ? a.type + "|" + a.onset : a.id;
+            if (seen.optInt(key, 0) < a.level) fresh = true;
+            nowSeen.put(key, a.level);
+        }
+        p.edit().putString("alert_seen", nowSeen.toString()).apply();
+        AppLog.add(this, "Avisos de AEMET en " + all.get(0).zone + ": " + all.size() + (fresh ? " (nuevo)" : " (ya publicado)"));
+        if (!fresh) return;
+
+        String tag = tweetPlace();
+        byte[] gif = GifWriter.encode(AlertGif.frames(all, tag), 60);
+        GifWriter.saveDownload(this, gif, ALERT_GIF, "image/gif");
+        String txt = alertTweet(all, tag);
+        GifWriter.saveDownload(this, txt.getBytes("UTF-8"), ALERT_TXT, "text/plain");
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            try {
+                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Aviso", txt));
+            } catch (Exception ignored) {}
+        });
+        Alerts.Alert top = all.get(0);
+        try {
+            Notification n = new Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(Icon.createWithBitmap(thermometerIcon()))
+                    .setContentTitle("⚠️ Aviso " + top.levelName() + " por " + top.typeName())
+                    .setContentText(top.zone + " · " + Alerts.when(top))
+                    .setStyle(new Notification.BigTextStyle().bigText(txt))
+                    .setAutoCancel(true)
+                    .build();
+            getSystemService(NotificationManager.class).notify(4401, n);
+        } catch (Exception ignored) {}
+        AppLog.add(this, "Aviso " + top.levelName() + " por " + top.typeName() + ": guardados " + ALERT_GIF + " y " + ALERT_TXT);
+    }
+
+    private String alertHeader() {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        if (p.getLong("alert_until", 0) < System.currentTimeMillis()) return "";
+        return p.getString("alert_header", "");
+    }
+
+    private static String alertTweet(List<Alerts.Alert> all, String tag) {
+        Alerts.Alert a = all.get(0);
+        String head = "⚠️" + a.levelEmoji() + " Aviso " + a.levelName() + " por " + a.typeName()
+                + (tag.isEmpty() ? "" : " en " + tag) + (a.zone.isEmpty() ? "" : " (" + a.zone + ")");
+        String when = "🕒 " + AlertGif.cap1(Alerts.when(a));
+        String more = all.size() > 1 ? "➕ " + (all.size() - 1) + " aviso(s) más: " + joinTypes(all) : "";
+        String foot = "Fuente: AEMET #Aviso" + AlertGif.cap1(a.levelName());
+        String desc = a.description.isEmpty() ? a.headline : a.description;
+        for (int cut = 400; cut >= 0; cut -= 10) {
+            String d = desc.length() > cut ? (cut == 0 ? "" : desc.substring(0, cut).trim() + "…") : desc;
+            StringBuilder b = new StringBuilder(head).append("\n").append(when);
+            if (!d.isEmpty()) b.append("\n").append(a.typeEmoji()).append(" ").append(d);
+            if (!more.isEmpty()) b.append("\n").append(more);
+            b.append("\n").append(foot);
+            if (xLength(b.toString()) <= 280) return b.toString();
+        }
+        return head + "\n" + when;
+    }
+
+    private static String joinTypes(List<Alerts.Alert> all) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 1; i < all.size(); i++) {
+            if (b.length() > 0) b.append(", ");
+            b.append(all.get(i).typeName()).append(" (").append(all.get(i).levelName()).append(")");
+        }
+        return b.toString();
+    }
+
     /** Texto del tuit y del informe: formato de ficha (hora, estado, temperatura, humedad, presión, lluvia…). */
     private String tweetText() {
         return statusText();
@@ -2014,6 +2130,8 @@ public class TempService extends Service {
         String icon = fc != null ? WeatherClient.emoji(fc.code, fc.day) : "";
         String head = "🕒 |" + new java.text.SimpleDateFormat("HH:mm", us).format(new Date()) + "H|" + (icon.isEmpty() ? "" : " " + icon);
         String place = tweetPlace();
+        String alertHead = alertHeader();
+        if (!alertHead.isEmpty()) head = alertHead + "\n" + head;
 
         String temp = "";
         if (!Double.isNaN(t)) {
