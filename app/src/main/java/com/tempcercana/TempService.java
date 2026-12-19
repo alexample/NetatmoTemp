@@ -2082,19 +2082,17 @@ public class TempService extends Service {
                 }
             } catch (Exception ignored) {}
         }
-        // Anemómetro: si lo que mide se sale de la previsión de Open-Meteo, se usa la previsión.
+        // Con estación fija, el viento (velocidad, racha y dirección) siempre de Open-Meteo en su posición.
         lcdWindFrom = "";
-        if (fc != null && !Double.isNaN(s.windStrength) && !Double.isNaN(fc.curWind)
-                && (windOff(s.windStrength, fc.curWind) || (!Double.isNaN(s.gustStrength) && !Double.isNaN(fc.curGust)
-                && windOff(s.gustStrength, fc.curGust)))) {
-            AppLog.add(this, String.format(Locale.getDefault(),
-                    "Viento fuera de previsión (medido %.0f/%.0f km/h, previsto %.0f/%.0f): se usa Open-Meteo",
-                    s.windStrength, s.gustStrength, fc.curWind, fc.curGust));
-            s.windStrength = fc.curWind;
-            s.windAngle = fc.curWindDir;
-            s.gustStrength = fc.curGust;
-            s.gustAngle = fc.curWindDir;
-            lcdWindFrom = "openmeteo";
+        if (!p.getString("fixed_station", "").trim().isEmpty()) {
+            WeatherClient.Forecast fw = (Double.isNaN(s.lat) || s.lat == 0) ? fc : forecastFor(s.lat, s.lon);
+            if (fw != null && !Double.isNaN(fw.curWind)) {
+                s.windStrength = fw.curWind;
+                s.windAngle = fw.curWindDir;
+                s.gustStrength = fw.curGust;
+                s.gustAngle = fw.curWindDir;
+                lcdWindFrom = "openmeteo";
+            }
         }
         // Último recurso para cada dato: Open-Meteo (modelo).
         if (fc != null) {
@@ -2122,12 +2120,6 @@ public class TempService extends Service {
     }
 
     private volatile String lcdWindFrom = "";
-
-    /** El dato medido está "fuera de la previsión" si se aparta más de 20 km/h y más de un 60 %. */
-    private static boolean windOff(double measured, double forecast) {
-        double d = Math.abs(measured - forecast);
-        return d > 20 && d > 0.6 * Math.max(forecast, 1);
-    }
 
     /** Previsión de Open-Meteo de menos de 30 min y a menos de 3 km (la pide si hace falta). */
     private WeatherClient.Forecast forecastFor(double lat, double lon) {
