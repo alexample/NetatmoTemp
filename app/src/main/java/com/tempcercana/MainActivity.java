@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     private EditText anomaly, tolerance;
     private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
+    private CheckBox barAlerts;
+    private EditText barWind, barRain;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
     private EditText xTimes, camUrls, tweetPlace, predTimes, predPlace, alertZone;
     private CheckBox predEnabled, alertEnabled;
@@ -121,6 +123,25 @@ public class MainActivity extends Activity {
         watchNotif.setText("Notificación única: la temperatura en una sola notificación que también llega al reloj");
         watchNotif.setChecked(p.getBoolean("watch_notif", false));
         root.addView(watchNotif);
+
+        barAlerts = new CheckBox(this);
+        barAlerts.setText("Viento y lluvia fuertes: mostrar su valor en la barra, al lado de la temperatura");
+        barAlerts.setChecked(p.getBoolean("bar_alerts", true));
+        root.addView(barAlerts);
+        TextView bw = new TextView(this);
+        bw.setText("Viento (racha o medio) desde, km/h:");
+        root.addView(bw);
+        barWind = new EditText(this);
+        barWind.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        barWind.setText(String.valueOf(p.getInt("bar_wind_kmh", 40)));
+        root.addView(barWind);
+        TextView br = new TextView(this);
+        br.setText("Lluvia en la última hora desde, mm/h:");
+        root.addView(br);
+        barRain = new EditText(this);
+        barRain.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        barRain.setText(String.valueOf(p.getFloat("bar_rain_mm", 2f)));
+        root.addView(barRain);
         TextView wi = new TextView(this);
         wi.setText("Imagen que llega al reloj:");
         root.addView(wi);
@@ -574,6 +595,9 @@ public class MainActivity extends Activity {
                 .putBoolean("filter_outliers", filterOutliers.isChecked())
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
+                .putBoolean("bar_alerts", barAlerts.isChecked())
+                .putInt("bar_wind_kmh", parseIntOr(barWind.getText().toString(), 40))
+                .putFloat("bar_rain_mm", (float) parseDoubleOr(barRain.getText().toString(), 2.0))
                 .putInt("watch_image", Math.max(0, watchImage.getCheckedRadioButtonId() - 2000))
                 .putBoolean("gif_auto", gifAuto.isChecked())
                 .putBoolean("x_enabled", xEnabled.isChecked())
@@ -688,4 +712,7 @@ public class MainActivity extends Activity {
         startForegroundService(i);
         Toast.makeText(this, "Iniciado: mira la barra de notificaciones", Toast.LENGTH_SHORT).show();
     }
+
+    private static int parseIntOr(String v, int d) { try { return Math.max(1, Integer.parseInt(v.trim())); } catch (Exception e) { return d; } }
+    private static double parseDoubleOr(String v, double d) { try { return Math.max(0.1, Double.parseDouble(v.trim().replace(',', '.'))); } catch (Exception e) { return d; } }
 }

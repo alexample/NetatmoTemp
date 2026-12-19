@@ -243,6 +243,12 @@ public class TempService extends Service {
         svc.setSound(null, null);
         svc.enableVibration(false);
         nm.createNotificationChannel(svc);
+        NotificationChannel bar = new NotificationChannel(BAR_CHANNEL, "Viento y lluvia fuertes en la barra",
+                NotificationManager.IMPORTANCE_LOW);
+        bar.setShowBadge(false);
+        bar.setSound(null, null);
+        bar.enableVibration(false);
+        nm.createNotificationChannel(bar);
         nm.createNotificationChannel(new NotificationChannel(REPORT_CHANNEL, "Parte meteorológico",
                 NotificationManager.IMPORTANCE_DEFAULT));
         publishShortcut("--");
@@ -541,6 +547,7 @@ public class TempService extends Service {
             lcdWind = s.windStrength;
             lcdGust = s.gustStrength;
             lcdRain60 = s.rain60;
+            updateBarAlerts(s.windStrength, s.gustStrength, s.rain60);
             lcdWindDir = Double.isNaN(s.windAngle) ? "" : compass(s.windAngle);
             lastTempText = String.format(Locale.getDefault(), "%.1f°", s.temp);
             String title = String.format(Locale.getDefault(), "%.1f °C", s.temp)
@@ -1135,6 +1142,95 @@ public class TempService extends Service {
         // Copia fija para el reloj (Galaxy Watch lee la imagen del aviso, no el GIF).
         if (gifUri != null) n.extras.putParcelable(Notification.EXTRA_PICTURE, lcd);
         main.post(() -> getSystemService(NotificationManager.class).notify(WATCH_ID, n));
+    }
+
+    static final String BAR_CHANNEL = "bar_alerts";
+    static final int BAR_WIND_ID = 4501, BAR_RAIN_ID = 4502;
+
+    /**
+     * Si el viento (racha o medio) o la lluvia de la última hora superan los umbrales, pone un icono
+     * con el valor en la barra de estado, junto al de la temperatura. Se quita al bajar del umbral.
+     */
+    private void updateBarAlerts(double wind, double gust, double rain60) {
+        SharedPreferences p = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        boolean on = p.getBoolean("bar_alerts", true);
+        double wLim = p.getInt("bar_wind_kmh", 40), rLim = p.getFloat("bar_rain_mm", 2f);
+        double w = Double.isNaN(gust) ? wind : (Double.isNaN(wind) ? gust : Math.max(wind, gust));
+        String hora = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
+        if (on && !Double.isNaN(w) && w >= wLim) {
+            String title = String.format(Locale.getDefault(), "💨 Viento fuerte: %.0f km/h", w);
+            String txt = (Double.isNaN(gust) ? "" : String.format(Locale.getDefault(), "racha %.0f km/h", gust))
+                    + (Double.isNaN(wind) ? "" : String.format(Locale.getDefault(), "%smedio %.0f km/h",
+                    Double.isNaN(gust) ? "" : " · ", wind))
+                    + (lcdWindDir.isEmpty() ? "" : " · " + lcdWindDir) + " · " + hora;
+            postBar(nm, BAR_WIND_ID, barIcon(true, Math.round(w)), title, txt);
+        } else nm.cancel(BAR_WIND_ID);
+        if (on && !Double.isNaN(rain60) && rain60 >= rLim) {
+            String title = String.format(Locale.getDefault(), "🌧️ Lluvia fuerte: %.1f mm/h", rain60);
+            postBar(nm, BAR_RAIN_ID, barIcon(false, rain60), title, "última hora · " + hora);
+        } else nm.cancel(BAR_RAIN_ID);
+    }
+
+    private void postBar(NotificationManager nm, int id, Bitmap icon, String title, String text) {
+        Notification n = new Notification.Builder(this, BAR_CHANNEL)
+                .setSmallIcon(Icon.createWithBitmap(icon))
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setShowWhen(true)
+                .setGroup("bar_" + id) // grupos propios: Android no los junta y cada icono se ve en la barra
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setContentIntent(PendingIntent.getActivity(this, id, new Intent(this, MainActivity.class),
+                        PendingIntent.FLAG_IMMUTABLE))
+                .build();
+        main.post(() -> nm.notify(id, n));
+    }
+
+    /** Icono de barra: símbolo (viento o gota) arriba y el valor grande debajo. */
+    static Bitmap barIcon(boolean wind, double value) {
+        int size = 128;
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+        st.setColor(Color.WHITE);
+        st.setStyle(Paint.Style.STROKE);
+        st.setStrokeCap(Paint.Cap.ROUND);
+        st.setStrokeWidth(9f);
+        if (wind) {
+            // Tres líneas de viento con rizo al final.
+            android.graphics.Path a = new android.graphics.Path();
+            a.moveTo(14, 14); a.lineTo(84, 14); a.cubicTo(104, 14, 104, -6, 88, 0);
+            a.moveTo(6, 30); a.lineTo(108, 30); a.cubicTo(128, 30, 128, 50, 110, 46);
+            a.moveTo(22, 46); a.lineTo(70, 46);
+            c.drawPath(a, st);
+        } else {
+            // Gota.
+            Paint f = new Paint(st);
+            f.setStyle(Paint.Style.FILL);
+            android.graphics.Path d = new android.graphics.Path();
+            d.moveTo(64, 0);
+            d.cubicTo(64, 0, 40, 26, 40, 38);
+            d.cubicTo(40, 52, 52, 58, 64, 58);
+            d.cubicTo(76, 58, 88, 52, 88, 38);
+            d.cubicTo(88, 26, 64, 0, 64, 0);
+            c.drawPath(d, f);
+        }
+        String t = wind || value >= 10 ? String.valueOf(Math.round(value))
+                : String.format(Locale.getDefault(), "%.1f", value);
+        Paint pb = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pb.setColor(Color.WHITE);
+        pb.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        pb.setTextAlign(Paint.Align.CENTER);
+        float ts = 80f;
+        pb.setTextSize(ts);
+        float w = pb.measureText(t);
+        if (w > size) { ts *= size / w; pb.setTextSize(ts); }
+        Rect r = new Rect();
+        pb.getTextBounds(t, 0, t.length(), r);
+        c.drawText(t, size / 2f, size - 2 - r.bottom, pb);
+        return bmp;
     }
 
     private boolean watchEnabled() {
