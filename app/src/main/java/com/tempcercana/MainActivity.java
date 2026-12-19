@@ -589,7 +589,6 @@ public class MainActivity extends Activity {
                 .apply();
         shownRefresh = rt; // lo que se ve en el campo es ya lo guardado
         NetatmoClient.resetThrottle(); // credenciales o ajustes nuevos: consultar a Netatmo de verdad
-        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void requestAndStart() {

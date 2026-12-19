@@ -182,7 +182,6 @@ public class MainActivity extends Activity {
         try { e.putInt("every_min", Math.max(5, Integer.parseInt(every.getText().toString().trim()))); } catch (Exception ignored) {}
         e.putBoolean("enabled", enabled.isChecked());
         e.apply();
-        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void showPreview() {

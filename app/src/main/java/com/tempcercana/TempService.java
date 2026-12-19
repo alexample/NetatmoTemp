@@ -1969,6 +1969,7 @@ public class TempService extends Service {
         } catch (Exception e) {
             s.pressure = Double.NaN;
         }
+        WeatherClient.Forecast fc = forecast;
         lcdRainFrom = "";
         if (Double.isNaN(s.rain60) && Double.isNaN(s.rain24) && Double.isNaN(s.rainLive)) {
             try {
@@ -1985,7 +1986,33 @@ public class TempService extends Service {
                 }
             } catch (Exception ignored) {}
         }
+        // Último recurso para cada dato: Open-Meteo (modelo).
+        if (fc != null) {
+            if (Double.isNaN(s.pressure) && !Double.isNaN(fc.curPres)) {
+                s.pressure = fc.curPres;
+                if (!"openmeteo".equals(p.getString("pres_src", "")))
+                    p.edit().putString("pres_src", "openmeteo").putLong("pres_since", System.currentTimeMillis()).apply();
+            }
+            if (Double.isNaN(s.humidity)) s.humidity = fc.curHum;
+            if (Double.isNaN(s.windStrength)) {
+                s.windStrength = fc.curWind;
+                s.windAngle = fc.curWindDir;
+                s.gustStrength = fc.curGust;
+            }
+            if (Double.isNaN(s.rain60) && Double.isNaN(s.rain24) && Double.isNaN(s.rainLive)) {
+                s.rain60 = fc.curPrecip;
+                lcdRainFrom = "openmeteo";
+                long now = System.currentTimeMillis();
+                if (now - rainModelAt > 30 * 60_000L) {
+                    try { rainModelToday = WeatherClient.rainTodaySoFar(lat, lon); rainModelAt = now; } catch (Exception ignored) {}
+                }
+                s.rain24 = rainModelToday;
+            }
+        }
     }
+
+    private volatile double rainModelToday = Double.NaN;
+    private volatile long rainModelAt = 0;
 
     private volatile String lcdRainFrom = "";
 

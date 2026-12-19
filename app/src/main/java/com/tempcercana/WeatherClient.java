@@ -32,6 +32,8 @@ public class WeatherClient {
         public double curGust = Double.NaN;      // km/h
         public double curTemp = Double.NaN;      // °C (estimación del modelo, no una estación)
         public double curHum = Double.NaN;       // %
+        public double curPres = Double.NaN;      // hPa (nivel del mar)
+        public double rainToday = Double.NaN;    // mm desde las 00:00 (modelo)
         // Previsión por días (hasta 7): fecha "aaaa-mm-dd", estado, máx/mín, prob. y mm de lluvia.
         public String[] dDates;
         public int[] dCodes, dProbs;
@@ -41,7 +43,7 @@ public class WeatherClient {
     public static Forecast fetch(double lat, double lon) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
+                        + "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl&hourly=temperature_2m,precipitation_probability,weather_code,is_day"
                         + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum"
                         + "&forecast_hours=25&forecast_days=7&timezone=auto", lat, lon);
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
@@ -66,6 +68,8 @@ public class WeatherClient {
             f.curGust = cur.optDouble("wind_gusts_10m", Double.NaN);
             f.curTemp = cur.optDouble("temperature_2m", Double.NaN);
             f.curHum = cur.optDouble("relative_humidity_2m", Double.NaN);
+            f.curPres = cur.optDouble("pressure_msl", Double.NaN);
+
             JSONObject h = j.getJSONObject("hourly");
             JSONArray time = h.getJSONArray("time");
             JSONArray t = h.getJSONArray("temperature_2m");
@@ -135,6 +139,32 @@ public class WeatherClient {
             JSONArray t = new JSONObject(bos.toString("UTF-8")).getJSONObject("hourly").getJSONArray("temperature_2m");
             if (t.length() < 25) return Double.NaN;
             return t.getDouble(t.length() - 1) - t.getDouble(t.length() - 25);
+        } finally {
+            con.disconnect();
+        }
+    }
+
+    /** Lluvia de hoy desde las 00:00 hasta ahora (mm, modelo de Open-Meteo). */
+    public static double rainTodaySoFar(double lat, double lon) throws Exception {
+        String url = String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+                + "&hourly=precipitation&past_hours=24&forecast_hours=1&timezone=Europe%%2FMadrid", lat, lon);
+        HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
+        con.setConnectTimeout(15000);
+        con.setReadTimeout(20000);
+        try {
+            if (con.getResponseCode() != 200) throw new Exception("Open-Meteo HTTP " + con.getResponseCode());
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (InputStream is = con.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            }
+            JSONObject hh = new JSONObject(bos.toString("UTF-8")).getJSONObject("hourly");
+            JSONArray ht = hh.getJSONArray("time"), hp = hh.getJSONArray("precipitation");
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
+            double sum = 0;
+            for (int i = 0; i < ht.length(); i++) if (ht.getString(i).startsWith(today) && !hp.isNull(i)) sum += hp.getDouble(i);
+            return sum;
         } finally {
             con.disconnect();
         }

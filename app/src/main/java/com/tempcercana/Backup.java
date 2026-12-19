@@ -37,10 +37,10 @@ final class Backup {
     static final String FILE = "copia_NetatmoTemp.zip";
     private static final String META = "backup_meta";
     private static final int REQ = 7301;
-    private static final long EVERY = 6 * 3600_000L;
+    private static final long EVERY = 12 * 3600_000L; // dos veces al día
     private static final long MAX_FILE = 25L * 1024 * 1024;
 
-    /** Guarda la copia si la última tiene más de 6 h. */
+    /** Guarda la copia si la última tiene más de 12 h (dos veces al día), siempre sobre el mismo fichero. */
     static void maybeExport(Context c) {
         SharedPreferences m = c.getSharedPreferences(META, Context.MODE_PRIVATE);
         if (System.currentTimeMillis() - m.getLong("last_export", 0) < EVERY) return;
@@ -78,12 +78,63 @@ final class Backup {
             }
             nFiles = addDir(z, c.getFilesDir(), "files/");
         }
-        GifWriter.saveDownload(c, bos.toByteArray(), FILE, "application/zip");
+        saveSame(c, bos.toByteArray());
         c.getSharedPreferences(META, Context.MODE_PRIVATE).edit().putLong("last_export", System.currentTimeMillis()).apply();
         String msg = "Copia de seguridad guardada en Descargas/NetatmoTemp/" + FILE + " (" + nPrefs + " ajustes, " + nFiles + " ficheros, "
                 + (bos.size() / 1024) + " KB)";
         AppLog.add(c, msg);
         return msg;
+    }
+
+    /** Escribe la copia siempre sobre el mismo fichero de Descargas/NetatmoTemp (sin crear "(1)", "(2)"…). */
+    private static void saveSame(Context c, byte[] data) throws Exception {
+        boolean direct = android.os.Build.VERSION.SDK_INT < 29
+                || (android.os.Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager());
+        if (direct) {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NetatmoTemp");
+            dir.mkdirs();
+            File f = new File(dir, FILE);
+            try (FileOutputStream os = new FileOutputStream(f, false)) { os.write(data); }
+            android.media.MediaScannerConnection.scanFile(c, new String[]{f.getAbsolutePath()}, null, null);
+            return;
+        }
+        android.content.ContentResolver cr = c.getContentResolver();
+        Uri coll = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        String base = FILE.substring(0, FILE.lastIndexOf('.'));
+        java.util.List<Uri> mine = new java.util.ArrayList<>();
+        Uri exact = null;
+        try (android.database.Cursor cur = cr.query(coll, new String[]{android.provider.MediaStore.MediaColumns._ID, android.provider.MediaStore.MediaColumns.DISPLAY_NAME},
+                android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?",
+                new String[]{Environment.DIRECTORY_DOWNLOADS + "/NetatmoTemp/", base + "%"}, null)) {
+            while (cur != null && cur.moveToNext()) {
+                Uri u = android.content.ContentUris.withAppendedId(coll, cur.getLong(0));
+                if (FILE.equals(cur.getString(1))) exact = u; else mine.add(u);
+            }
+        }
+        if (exact != null) mine.add(0, exact);
+        // Se sobrescribe el primero que se deje (los creados por esta instalación); el resto de copias sobra.
+        Uri target = null;
+        for (Uri u : mine) {
+            try (java.io.OutputStream os = cr.openOutputStream(u, "wt")) {
+                if (os == null) continue;
+                os.write(data);
+                target = u;
+                break;
+            } catch (Exception ignored) {}
+        }
+        if (target == null) {
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, FILE);
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NetatmoTemp/");
+            target = cr.insert(coll, v);
+            if (target == null) throw new Exception("no se pudo crear " + FILE);
+            try (java.io.OutputStream os = cr.openOutputStream(target, "wt")) { os.write(data); }
+        }
+        for (Uri u : mine) {
+            if (u.equals(target)) continue;
+            try { cr.delete(u, null, null); } catch (Exception ignored) {} // duplicados "(1)" propios
+        }
     }
 
     private static int addDir(ZipOutputStream z, File dir, String prefix) throws Exception {

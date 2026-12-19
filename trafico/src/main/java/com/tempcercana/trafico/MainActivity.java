@@ -252,7 +252,6 @@ public class MainActivity extends Activity {
         e.putBoolean("inc_major", major.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();
-        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     /** Muestra el último GIF (solo lo vuelve a cargar si hay uno nuevo). */

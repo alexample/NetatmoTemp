@@ -200,7 +200,6 @@ public class MainActivity extends Activity {
         e.putString("gh_token", ghToken.getText().toString().trim());
         e.putString("gh_repo", ghRepo.getText().toString().trim().isEmpty() ? WebUpload.DEFAULT_REPO : ghRepo.getText().toString().trim());
         e.apply();
-        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void refresh() {

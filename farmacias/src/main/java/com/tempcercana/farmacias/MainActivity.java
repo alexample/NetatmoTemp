@@ -201,7 +201,6 @@ public class MainActivity extends Activity {
         e.putBoolean("enabled", enabled.isChecked());
         e.putString("times", times.getText().toString().trim());
         e.apply();
-        new Thread(() -> { try { Backup.export(getApplicationContext()); } catch (Exception ignored) {} }).start();
     }
 
     private void refresh() {
