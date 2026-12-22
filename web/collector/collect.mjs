@@ -320,6 +320,101 @@ async function trafico() {
     }
   }
   out.flow = tiles;
+  // Vista 3D: tramos con su nivel de tráfico (teselas vectoriales TomTom, decodificadas aquí).
+  try {
+    const segs = [];
+    const z = 13, n = 2, cx = lon2tile(center[1], z), cy = lat2tile(center[0], z);
+    for (let x = cx - n; x <= cx + n; x++) for (let yy = cy - n; yy <= cy + n; yy++) {
+      try {
+        const b = await http(`https://api.tomtom.com/traffic/map/4/tile/flow/relative/${z}/${x}/${yy}.pbf?key=${TT}&margin=0&roadTypes=[0,1,2,3,4,5]`, { as: 'bytes' });
+        for (const f of mvtLines(new Uint8Array(b), z, x, yy)) segs.push(f);
+      } catch (e) { log('tesela 3D', z, x, yy, e.message); }
+    }
+    fs.writeFileSync(path.join(DATA, 'flow3d.json'), JSON.stringify({ t: NOW, segs }));
+    out.flow3d = segs.length;
+    log(`3D: ${segs.length} tramos`);
+  } catch (e) { log('3D', e.message); }
+  return out;
+}
+
+// ---- Decodificador mínimo de Mapbox Vector Tiles (solo líneas y etiquetas) ----
+function pbf(buf) {
+  let pos = 0;
+  const varint = () => { let r = 0, s = 1, b; do { b = buf[pos++]; r += (b & 0x7f) * s; s *= 128; } while (b & 0x80); return r; };
+  return {
+    end: () => pos >= buf.length,
+    tag() { const t = varint(); return [t >>> 3, t & 7]; },
+    varint,
+    bytes() { const l = varint(); const v = buf.subarray(pos, pos + l); pos += l; return v; },
+    double() { const v = new DataView(buf.buffer, buf.byteOffset + pos, 8).getFloat64(0, true); pos += 8; return v; },
+    float() { const v = new DataView(buf.buffer, buf.byteOffset + pos, 4).getFloat32(0, true); pos += 4; return v; },
+    skip(w) { if (w === 0) varint(); else if (w === 1) pos += 8; else if (w === 2) pos += varint(); else if (w === 5) pos += 4; },
+  };
+}
+function packed(b) { const r = pbf(b), out = []; while (!r.end()) out.push(r.varint()); return out; }
+function mvtValue(b) {
+  const r = pbf(b);
+  while (!r.end()) {
+    const [f, w] = r.tag();
+    if (f === 1) return new TextDecoder().decode(r.bytes());
+    if (f === 2) return r.float();
+    if (f === 3) return r.double();
+    if (f === 4 || f === 5) return r.varint();
+    if (f === 6) { const v = r.varint(); return (v % 2 ? -(v + 1) : v) / 2; }
+    if (f === 7) return !!r.varint();
+    r.skip(w);
+  }
+  return null;
+}
+function mvtLines(buf, z, tx, ty) {
+  const out = [], top = pbf(buf);
+  while (!top.end()) {
+    const [f, w] = top.tag();
+    if (f !== 3) { top.skip(w); continue; }
+    const L = pbf(top.bytes());
+    const keys = [], vals = [], feats = [];
+    let extent = 4096;
+    while (!L.end()) {
+      const [g, ww] = L.tag();
+      if (g === 2) feats.push(L.bytes());
+      else if (g === 3) keys.push(new TextDecoder().decode(L.bytes()));
+      else if (g === 4) vals.push(mvtValue(L.bytes()));
+      else if (g === 5) extent = L.varint();
+      else L.skip(ww);
+    }
+    const toLL = (gx, gy) => {
+      const px = (tx + gx / extent) / 2 ** z, py = (ty + gy / extent) / 2 ** z;
+      return [+(px * 360 - 180).toFixed(5), +(Math.atan(Math.sinh(Math.PI * (1 - 2 * py))) * 180 / Math.PI).toFixed(5)];
+    };
+    for (const fb of feats) {
+      const F = pbf(fb);
+      let tags = [], geom = [], type = 0;
+      while (!F.end()) {
+        const [g, ww] = F.tag();
+        if (g === 2) tags = packed(F.bytes());
+        else if (g === 3) type = F.varint();
+        else if (g === 4) geom = packed(F.bytes());
+        else F.skip(ww);
+      }
+      if (type !== 2) continue;
+      const p = {};
+      for (let i = 0; i + 1 < tags.length; i += 2) p[keys[tags[i]]] = vals[tags[i + 1]];
+      const lvl = typeof p.traffic_level === 'number' ? +p.traffic_level.toFixed(2) : null;
+      if (lvl === null && !p.road_closure) continue;
+      let x = 0, y = 0, i = 0, line = null;
+      const flush = () => { if (line && line.length > 1) out.push({ l: lvl ?? 0, c: p.road_closure ? 1 : 0, s: p.traffic_road_coverage === 'one_side' ? 1 : 0, r: +(p.road_type ?? 9), p: line }); };
+      while (i < geom.length) {
+        const cmd = geom[i] & 7, cnt = geom[i] >> 3; i++;
+        if (cmd === 7) continue;
+        for (let k = 0; k < cnt; k++) {
+          const dx = geom[i++], dy = geom[i++];
+          x += (dx >> 1) ^ -(dx & 1); y += (dy >> 1) ^ -(dy & 1);
+          if (cmd === 1) { flush(); line = [toLL(x, y)]; } else if (line) line.push(toLL(x, y));
+        }
+      }
+      flush();
+    }
+  }
   return out;
 }
 

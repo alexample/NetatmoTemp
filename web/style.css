@@ -113,3 +113,10 @@ footer { max-width: 980px; margin: 0 auto; padding: 16px 16px 40px; color: var(-
 @media (min-width: 560px) { .farm { grid-template-columns: 1fr 1fr; } }
 .btn { display: block; text-align: center; background: #0f5132; border: 1px solid #1d7a4c; color: #d1f7e2; text-decoration: none; font-weight: 600; padding: 12px; border-radius: 12px; }
 .btn:active { background: #1d7a4c; }
+
+.map3d { height: 420px; background: #0b0e12; }
+.m3dHead { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 6px; }
+.m3dHead h3 { margin: 0; }
+.m3dBtn { background: #1c232c; color: var(--fg, #e8edf2); border: 1px solid #2b3540; border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+.m3dBtn.on { background: #1E5BD8; border-color: #1E5BD8; }
+.legend .k { background: #7a1010; }

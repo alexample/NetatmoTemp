@@ -99,6 +99,71 @@ async function loadMeteo() {
 // ---------------- Tráfico ----------------
 let map, flowLayer, incLayer;
 function osm(m) { return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, className: 'osm', attribution: '© OpenStreetMap' }).addTo(m); }
+// ---------------- Atascos en 3D (MapLibre) ----------------
+let m3d = null, m3dT = 0, m3dSpin = false, m3dLoading = null;
+function loadScript(src, css) {
+  if (css) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = css; document.head.appendChild(l); }
+  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+}
+const LVL_COL = (l, c) => (c ? '#7a1010' : l >= 0.8 ? '#22c55e' : l >= 0.6 ? '#eab308' : l >= 0.4 ? '#f97316' : l >= 0.2 ? '#ef4444' : '#7a1010');
+/** Cada tramo, en una cinta de ~W m a su derecha (sentido de la marcha), para extruirla. */
+function ribbons(segs) {
+  const feats = [];
+  for (const sg of segs) {
+    const W = sg.r <= 1 ? 22 : sg.r <= 3 ? 16 : 11;
+    const pts = sg.p, L = [], R = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const kx = 111320 * Math.cos(pts[i][1] * Math.PI / 180), ky = 110540;
+      let dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky;
+      const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+      // Normal derecha (dy, -dx). Si el valor es de un solo sentido, la cinta va a la derecha; si no, centrada.
+      const o0 = sg.s ? 2 : -W / 2, o1 = sg.s ? W : W / 2;
+      L.push([pts[i][0] + dy * o0 / kx, pts[i][1] - dx * o0 / ky]);
+      R.push([pts[i][0] + dy * o1 / kx, pts[i][1] - dx * o1 / ky]);
+    }
+    const ring = L.concat(R.reverse()); ring.push(ring[0]);
+    const slow = sg.c ? 1 : Math.max(0, 1 - sg.l);
+    feats.push({ type: 'Feature', properties: { h: 8 + Math.pow(slow, 1.2) * 650, col: LVL_COL(sg.l, sg.c) }, geometry: { type: 'Polygon', coordinates: [ring] } });
+  }
+  // Los más altos al final, para que se dibujen encima.
+  feats.sort((a, b) => a.properties.h - b.properties.h);
+  return { type: 'FeatureCollection', features: feats };
+}
+async function render3D(d) {
+  if (!d || !d.flow3d) { $('m3dCard').style.display = 'none'; return; }
+  $('m3dCard').style.display = '';
+  if (m3dT === d.t) return;
+  if (!window.maplibregl) {
+    m3dLoading ||= loadScript('https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css');
+    try { await m3dLoading; } catch { $('m3dCard').style.display = 'none'; return; }
+  }
+  let f;
+  try { f = await getJSON('data/flow3d.json?v=' + d.t, false); } catch { return; }
+  m3dT = d.t;
+  const gj = ribbons(f.segs || []);
+  const c = d.centro || [CFG.zona.lat, CFG.zona.lon];
+  if (!m3d) {
+    m3d = new maplibregl.Map({
+      container: 'map3d', center: [c[1], c[0]], zoom: 12.6, pitch: 62, bearing: -25, maxPitch: 80, attributionControl: { compact: true },
+      style: { version: 8, sources: { base: { type: 'raster', tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png', 'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'], tileSize: 256, attribution: '© OpenStreetMap © CARTO · tráfico TomTom' } },
+        layers: [{ id: 'base', type: 'raster', source: 'base', paint: { 'raster-opacity': 0.85 } }] },
+    });
+    m3d.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+    m3d.on('load', () => {
+      m3d.addSource('flow', { type: 'geojson', data: gj });
+      m3d.addLayer({ id: 'flow3d', type: 'fill-extrusion', source: 'flow', paint: {
+        'fill-extrusion-color': ['get', 'col'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': 0.9 } });
+      new maplibregl.Marker({ color: '#2D7DFF', scale: 0.7 }).setLngLat([c[1], c[0]]).addTo(m3d);
+    });
+    $('m3dSpin').onclick = () => { m3dSpin = !m3dSpin; $('m3dSpin').classList.toggle('on', m3dSpin); if (m3dSpin) spin3d(); };
+    m3d.on('mousedown', () => stopSpin()); m3d.on('touchstart', () => stopSpin());
+  } else if (m3d.getSource('flow')) m3d.getSource('flow').setData(gj);
+  $('m3dT').textContent = 'tráfico ' + hm(f.t);
+}
+function stopSpin() { m3dSpin = false; $('m3dSpin').classList.remove('on'); }
+function spin3d() { if (!m3dSpin || !m3d) return; m3d.easeTo({ bearing: m3d.getBearing() + 30, duration: 3000, easing: (t) => t }); setTimeout(spin3d, 2950); }
+
 function renderTrafico() {
   const d = D.trafico;
   // Cámaras: las fijas de config.json y las de la A-5 / M-40 cercanas que encuentra el recolector.
@@ -116,6 +181,7 @@ function renderTrafico() {
     refreshCams();
   }
   if (!d) return;
+  render3D(d);
   if (!map) {
     map = L.map('map', { zoomControl: false, attributionControl: true }).setView(d.centro || [CFG.zona.lat, CFG.zona.lon], 13);
     osm(map);
