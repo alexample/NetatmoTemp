@@ -260,7 +260,7 @@ final class Gen {
         List<String> incs = new ArrayList<>();
         for (Traffic.Incident in : inc) {
             if (in.delayMin < 1 || !Inc.isRoad(in)) continue;
-            incs.add(in.icon + " " + (in.road.isEmpty() ? "" : in.road + " ") + in.what
+            incs.add(in.icon + " " + (in.road.isEmpty() ? "" : in.road + " ") + Traffic.label(in)
                     + (in.delayMin > 0 ? String.format(l, " (+%d min)", in.delayMin) : ""));
             if (incs.size() == 3) break;
         }

@@ -117,7 +117,7 @@ final class TrafficGif {
         for (int i = 0; i < ni; i++) {
             Traffic.Incident in = inc.get(i);
             float y = hdr + i * incH;
-            String head = in.icon + " " + (in.road.isEmpty() ? "" : in.road + " · ") + in.what
+            String head = in.icon + " " + (in.road.isEmpty() ? "" : in.road + " · ") + Traffic.label(in)
                     + (in.delayMin > 0 ? String.format(l, " (+%d min)", in.delayMin) : "");
             c.drawText(ellipsize(head, iw, w - 2 * pad), pad, y + 18 * u, iw);
             String sub = (in.where.isEmpty() ? "" : in.where + " · ") + String.format(l, "a %.1f km", in.distM / 1000f);

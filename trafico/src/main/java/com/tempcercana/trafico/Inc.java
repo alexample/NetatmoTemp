@@ -34,7 +34,7 @@ final class Inc {
     static boolean important(Traffic.Incident i) {
         switch (i.icon) {
             case "💥": case "⛔": case "🚙": return true;
-            case "🚧": return i.what.toLowerCase(Locale.ROOT).contains("cerrad") || i.what.toLowerCase(Locale.ROOT).contains("cortad")
+            case "🚧": return i.type.equals("Carretera cortada") || i.what.toLowerCase(Locale.ROOT).contains("cerrad") || i.what.toLowerCase(Locale.ROOT).contains("cortad")
                     || i.delayMin >= 5;
             default: return i.delayMin >= 5 || i.magnitude >= 3;
         }
@@ -214,9 +214,14 @@ final class Inc {
             x += rw + 32 * u;
         }
         Paint what = TrafficGif.text(med, 26 * u, TrafficGif.FG);
-        c.drawText(TrafficGif.ellipsize(i.what, what, w - pad - x), x, y0 + 94 * u, what);
+        c.drawText(TrafficGif.ellipsize(i.type, what, w - pad - x), x, y0 + 94 * u, what);
+        // Detalle de TomTom y gravedad, debajo del tipo.
+        String sev = Traffic.severity(i);
+        String det = (i.what.isEmpty() ? "" : i.what) + (sev.isEmpty() ? "" : (i.what.isEmpty() ? "" : " · ") + "gravedad " + sev);
+        if (!det.isEmpty()) c.drawText(TrafficGif.ellipsize(det, TrafficGif.text(reg, 18 * u, TrafficGif.FG), w - 2 * pad),
+                pad, y0 + 124 * u, TrafficGif.text(reg, 18 * u, TrafficGif.FG));
         Paint where = TrafficGif.text(reg, 18 * u, TrafficGif.SUB);
-        if (!i.where.isEmpty()) c.drawText(TrafficGif.ellipsize("📍 " + i.where, where, w - 2 * pad), pad, y0 + 142 * u, where);
+        if (!i.where.isEmpty()) c.drawText(TrafficGif.ellipsize("📍 " + i.where, where, w - 2 * pad), pad, y0 + 154 * u, where);
         // Retraso y distancia.
         Paint badge = TrafficGif.text(med, 22 * u, i.delayMin >= 5 ? TrafficGif.BAD : i.delayMin >= 1 ? TrafficGif.WARN : TrafficGif.SUB);
         String d = i.delayMin > 0 ? String.format(l, "⏱️ Retraso +%d min", i.delayMin) : "⏱️ Sin retraso estimado";
@@ -239,7 +244,9 @@ final class Inc {
                     StringBuilder b = new StringBuilder(head);
                     for (int k = 0; k < n; k++) {
                         Traffic.Incident i = fresh.get(k);
-                        b.append("\n\n").append(i.icon).append(' ').append(i.road.isEmpty() ? "" : i.road + " · ").append(i.what);
+                        b.append("\n\n").append(i.icon).append(' ').append(i.road.isEmpty() ? "" : i.road + " · ").append(Traffic.label(i));
+                        String sev = Traffic.severity(i);
+                        if (detail == 1 && !sev.isEmpty()) b.append(" (").append(sev).append(")");
                         if (detail == 1 && !i.where.isEmpty()) b.append("\n📍 ").append(i.where);
                         if (i.delayMin > 0) b.append(String.format(l, "\n⏱️ Retraso +%d min", i.delayMin));
                     }

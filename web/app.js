@@ -135,13 +135,13 @@ function renderTrafico() {
     const col = i.retraso >= 10 || i.icono === '⛔' ? '#f85149' : '#f0b429';
     if (i.linea?.length > 1) L.polyline(i.linea, { color: col, weight: 6, opacity: 0.8 }).addTo(incLayer);
     L.marker([i.lat, i.lon], { icon: L.divIcon({ html: `<div style="font-size:22px;line-height:22px">${i.icono}</div>`, className: '', iconSize: [22, 22], iconAnchor: [11, 11] }) })
-      .bindPopup(`<b>${esc(i.carretera)}</b> · ${esc(i.que)}<br>${esc(i.tramo)}<br>+${i.retraso} min`).addTo(incLayer);
+      .bindPopup(`<b>${esc(i.carretera)}</b> · ${esc(i.tipo || '')}${i.que ? ' · ' + esc(i.que) : ''}<br>${esc(i.tramo)}<br>+${i.retraso} min`).addTo(incLayer);
   }
   $('incR').textContent = `a menos de ${d.radioKm} km · ${hm(d.t)}`;
   const incs = d.incidencias || [];
   $('incs').innerHTML = (incs.length ? incs.map((i) => `
     <div class="inc"><div class="ic">${i.icono}</div>
-      <div><span class="road ${/^M/i.test(i.carretera) ? 'm' : ''}">${esc(i.carretera)}</span>${esc(i.que)}<div class="muted" style="font-size:13px">${esc(i.tramo)} · a ${num(i.distKm)} km${i.desde ? ' · desde ' + hm(i.desde) : ''}</div></div>
+      <div><span class="road ${/^M/i.test(i.carretera) ? 'm' : ''}">${esc(i.carretera)}</span><b>${esc(i.tipo || '')}</b>${i.que ? ' · ' + esc(i.que) : ''}${i.gravedad ? ' <span class="muted">(' + esc(i.gravedad) + ')</span>' : ''}<div class="muted" style="font-size:13px">${esc(i.tramo)} · a ${num(i.distKm)} km${i.desde ? ' · desde ' + hm(i.desde) : ''}</div></div>
       <div class="d ${cls(i.retraso, 1, 10)}">+${i.retraso} min</div>
       ${i.camara ? `<img src="${esc(i.camara.img)}?t=${Date.now()}" referrerpolicy="no-referrer" alt="Cámara DGT ${esc(i.camara.road)} km ${esc(i.camara.km)}" loading="lazy">` : ''}
     </div>`).join('') : '<div class="ok">✅ Sin incidencias con retraso en las carreteras vigiladas.</div>') + staleNote(d);

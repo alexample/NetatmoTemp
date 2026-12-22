@@ -38,7 +38,7 @@ final class Traffic {
     }
 
     static final class Incident {
-        String id = "", icon = "⚠️", what = "", road = "", where = "";
+        String id = "", icon = "⚠️", what = "", road = "", where = "", type = "Incidencia";
         int delayMin = 0, magnitude = 0;
         float distM;
         double lat = Double.NaN, lon = Double.NaN;
@@ -228,8 +228,15 @@ final class Traffic {
             int cat = pr.optInt("iconCategory", 0);
             in.icon = icon(cat);
             JSONArray ev = pr.optJSONArray("events");
-            in.what = ev != null && ev.length() > 0 ? ev.optJSONObject(0).optString("description", "") : "";
-            if (in.what.isEmpty()) in.what = category(cat);
+            in.type = category(cat);
+            // Todos los sucesos que comunica TomTom (p. ej. "Accidente, Carril cortado"), sin repetir.
+            java.util.LinkedHashSet<String> evs = new java.util.LinkedHashSet<>();
+            if (ev != null) for (int k = 0; k < ev.length(); k++) {
+                JSONObject e = ev.optJSONObject(k);
+                String t = e == null ? "" : e.optString("description", "").trim();
+                if (!t.isEmpty() && !t.equalsIgnoreCase(in.type)) evs.add(t);
+            }
+            in.what = String.join(", ", evs);
             JSONArray roads = pr.optJSONArray("roadNumbers");
             in.road = roads != null && roads.length() > 0 ? roads.optString(0, "") : "";
             String from = pr.optString("from", ""), to = pr.optString("to", "");
@@ -258,7 +265,7 @@ final class Traffic {
             in.lat = iLat;
             in.lon = iLon;
             in.id = pr.optString("id", "");
-            if (in.id.isEmpty()) in.id = in.road + "|" + in.what + "|" + in.where;
+            if (in.id.isEmpty()) in.id = in.road + "|" + in.type + "|" + in.what + "|" + in.where;
             out.add(in);
         }
         // Radio de verdad (círculo), no el recuadro de la consulta.
@@ -271,6 +278,22 @@ final class Traffic {
             return Float.compare(a.distM, b.distM);
         });
         return out;
+    }
+
+    /** "Accidente · Tráfico lento": tipo de incidencia y, si lo hay, el detalle de TomTom. */
+    static String label(Incident i) {
+        return i.what.isEmpty() ? i.type : i.type + " · " + i.what;
+    }
+
+    /** Gravedad según TomTom (magnitudeOfDelay). */
+    static String severity(Incident i) {
+        switch (i.magnitude) {
+            case 1: return "leve";
+            case 2: return "moderada";
+            case 3: return "grave";
+            case 4: return i.icon.equals("⛔") ? "corte" : "";
+            default: return "";
+        }
     }
 
     private static int priority(Incident i) {
@@ -286,8 +309,12 @@ final class Traffic {
             case 7: return "🚧";      // carril cortado
             case 8: return "⛔";      // carretera cortada
             case 9: return "🚧";      // obras
-            case 2: case 4: case 10: case 11: return "🌫️"; // niebla, lluvia, viento, inundación
-            case 3: case 5: return "🧊"; // hielo
+            case 2: return "🌫️";     // niebla
+            case 3: return "⚠️";      // condiciones peligrosas
+            case 4: return "🌧️";     // lluvia
+            case 5: return "🧊";      // hielo
+            case 10: return "💨";     // viento
+            case 11: return "🌊";     // inundación
             case 14: return "🚙";     // vehículo averiado
             default: return "⚠️";
         }
@@ -301,6 +328,12 @@ final class Traffic {
             case 8: return "Carretera cortada";
             case 9: return "Obras";
             case 14: return "Vehículo averiado";
+            case 2: return "Niebla";
+            case 3: return "Condiciones peligrosas";
+            case 4: return "Lluvia";
+            case 5: return "Hielo";
+            case 10: return "Viento fuerte";
+            case 11: return "Inundación";
             default: return "Incidencia";
         }
     }

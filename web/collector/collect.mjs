@@ -189,10 +189,10 @@ async function tiempo() {
 // ---------- 2) Tráfico: TomTom ----------
 const ROAD_RE = /^(A|AP|M|R|N|E|C|CM|AV|TO|GU|SG)-?\d+[A-Z]?$/i;
 function ttIcon(cat) {
-  return { 1: '💥', 6: '🚗', 7: '🚧', 8: '⛔', 9: '🚧', 2: '🌫️', 4: '🌫️', 10: '🌫️', 11: '🌫️', 3: '🧊', 5: '🧊', 14: '🚙' }[cat] || '⚠️';
+  return { 1: '💥', 6: '🚗', 7: '🚧', 8: '⛔', 9: '🚧', 2: '🌫️', 3: '⚠️', 4: '🌧️', 5: '🧊', 10: '💨', 11: '🌊', 14: '🚙' }[cat] || '⚠️';
 }
 function ttCat(cat) {
-  return { 1: 'Accidente', 6: 'Retención', 7: 'Carril cortado', 8: 'Carretera cortada', 9: 'Obras', 14: 'Vehículo averiado', 2: 'Niebla', 3: 'Peligro', 4: 'Lluvia', 5: 'Hielo', 10: 'Viento', 11: 'Inundación' }[cat] || 'Incidencia';
+  return { 1: 'Accidente', 6: 'Retención', 7: 'Carril cortado', 8: 'Carretera cortada', 9: 'Obras', 14: 'Vehículo averiado', 2: 'Niebla', 3: 'Condiciones peligrosas', 4: 'Lluvia', 5: 'Hielo', 10: 'Viento fuerte', 11: 'Inundación' }[cat] || 'Incidencia';
 }
 async function dgtCams(home) {
   // Catálogo DATEX2 de cámaras DGT: una vez por semana, solo las de alrededor (40 km).
@@ -274,7 +274,8 @@ async function trafico() {
     const cat = p.iconCategory || 0;
     const from = p.from || '', to = p.to || '';
     const inc = {
-      icono: ttIcon(cat), tipo: ttCat(cat), que: p.events?.[0]?.description || ttCat(cat), carretera: road,
+      icono: ttIcon(cat), tipo: ttCat(cat), que: [...new Set((p.events || []).map((e) => (e.description || '').trim()).filter((t) => t && t.toLowerCase() !== ttCat(cat).toLowerCase()))].join(', '),
+      gravedad: ({ 1: 'leve', 2: 'moderada', 3: 'grave' })[p.magnitudeOfDelay] || '', carretera: road,
       tramo: !from ? to : (!to || to === from ? from : `${from} → ${to}`),
       retraso: delayMin, magnitud: p.magnitudeOfDelay || 0, distKm: +(best / 1000).toFixed(1), lat: pt[1], lon: pt[0],
       desde: p.startTime || null, linea: co.map((c) => [+c[1].toFixed(5), +c[0].toFixed(5)]),
