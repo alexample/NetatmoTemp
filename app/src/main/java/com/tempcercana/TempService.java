@@ -1639,13 +1639,15 @@ public class TempService extends Service {
                 d.dRain = fc.dRain;
             }
             final int W = 900;
+            boolean xmasOn = Xmas.active(getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("xmas", true) ? 0 : 2);
+            d.festive = xmasOn;
             Bitmap banner = ModernBanner.render(d, W);
             // Abajo se alternan el tiempo actual y la previsión por días (~6 s cada uno).
             Bitmap week = d.dDates != null && d.dDates.length > 0 ? ModernBanner.renderWeek(d, W) : null;
             List<List<Bitmap>> cams = fetchCams(W);
             // Navidad: franja con luces, nieve y mensaje según el tiempo encima del banner.
             List<Bitmap> xb = null, xw = null;
-            if (Xmas.active(getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("xmas", true) ? 0 : 2)) {
+            if (xmasOn) {
                 String msg = Xmas.message(d.code, d.temp, d.probs);
                 xb = Xmas.frames(banner, msg);
                 if (week != null) xw = Xmas.frames(week, msg);

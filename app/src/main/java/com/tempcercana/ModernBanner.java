@@ -28,6 +28,7 @@ final class ModernBanner {
         double stMax = Double.NaN, stMin = Double.NaN; // de la estación, hoy
         int code = -1;
         boolean day = true;
+        boolean festive = false; // fondo navideño
         int[] hours;
         double[] temps;
         int[] probs, codes;
@@ -39,12 +40,54 @@ final class ModernBanner {
     }
 
     /** Página de la semana: un día por columna con icono, máxima, mínima, barra de rango y lluvia. Mismo alto que render(). */
+    private static int moonCut = BG;
+
+    /** Fondo liso oscuro o, en Navidad, verde abeto a granate con copos tenues y filo dorado. */
+    static void background(Canvas c, int w, int h, boolean festive) {
+        moonCut = festive ? 0xFF0C2A1E : BG;
+        if (!festive) { c.drawColor(BG); return; }
+        float u = w / 600f;
+        Paint g = new Paint();
+        g.setShader(new android.graphics.LinearGradient(0, 0, w * 0.35f, h, 0xFF0C2A1E, 0xFF2B0C16,
+                android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, g);
+        // Copos de nieve grandes y muy tenues.
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setStyle(Paint.Style.STROKE);
+        f.setStrokeCap(Paint.Cap.ROUND);
+        java.util.Random r = new java.util.Random(11);
+        for (int k = 0; k < 14; k++) {
+            float x = r.nextFloat() * w, y = r.nextFloat() * h, rr = (8 + r.nextFloat() * 18) * u;
+            f.setStrokeWidth((1.2f + r.nextFloat()) * u);
+            f.setColor(android.graphics.Color.argb(18 + r.nextInt(18), 255, 255, 255));
+            flake(c, x, y, rr, f);
+        }
+        // Filo dorado arriba y abajo.
+        Paint gold = new Paint();
+        gold.setColor(0xFFC9A227);
+        c.drawRect(0, 0, w, 2 * u, gold);
+        c.drawRect(0, h - 2 * u, w, h, gold);
+    }
+
+    private static void flake(Canvas c, float x, float y, float r, Paint p) {
+        for (int i = 0; i < 6; i++) {
+            double a = i * Math.PI / 3;
+            float ex = x + (float) Math.cos(a) * r, ey = y + (float) Math.sin(a) * r;
+            c.drawLine(x, y, ex, ey, p);
+            float mx = x + (float) Math.cos(a) * r * 0.6f, my = y + (float) Math.sin(a) * r * 0.6f;
+            for (int sgn = -1; sgn <= 1; sgn += 2) {
+                double b = a + sgn * Math.PI / 4;
+                c.drawLine(mx, my, mx + (float) Math.cos(b) * r * 0.3f, my + (float) Math.sin(b) * r * 0.3f, p);
+            }
+        }
+    }
+
     static Bitmap renderWeek(Data d, int w) {
         float u = w / 600f;
         int h = Math.round(340 * u);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        c.drawColor(BG);
+        background(c, w, h, d.festive);
         Locale l = new Locale("es", "ES");
         Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -128,7 +171,7 @@ final class ModernBanner {
         int h = Math.round(340 * u);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        c.drawColor(BG);
+        background(c, w, h, d.festive);
         Locale l = Locale.getDefault();
         Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
@@ -291,7 +334,7 @@ final class ModernBanner {
             } else {
                 p.setColor(0xFFE8E2C8);
                 c.drawCircle(sx, sy, sr, p);
-                p.setColor(BG);
+                p.setColor(moonCut);
                 c.drawCircle(sx + sr * 0.45f, sy - sr * 0.3f, sr * 0.85f, p);
             }
         }
