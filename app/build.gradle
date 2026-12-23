@@ -10,8 +10,8 @@ android {
         applicationId 'com.tempcercana'
         minSdk 26
         targetSdk 35
-        versionCode 122
-        versionName '2.21'
+        versionCode 123
+        versionName '2.22'
     }
 
     // Firma fija (secretos de GitHub) para poder actualizar sin desinstalar; si no hay, la de depuración.

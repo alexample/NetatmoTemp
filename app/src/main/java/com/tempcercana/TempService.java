@@ -1648,6 +1648,12 @@ public class TempService extends Service {
             // Abajo se alternan el tiempo actual y la previsión por días (~6 s cada uno).
             Bitmap week = d.dDates != null && d.dDates.length > 0 ? ModernBanner.renderWeek(d, W) : null;
             List<List<Bitmap>> cams = fetchCams(W);
+            // 1 de enero: felicitación del año nuevo en la rotación de imágenes.
+            if (NewYear.today()) {
+                int th = cams.isEmpty() ? Math.round(W * 9 / 16f) : cams.get(0).get(0).getHeight();
+                String brand = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("brand", "MeteoEnsanche");
+                cams.add(0, NewYear.frames(W, th, brand, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)));
+            }
             // Navidad: franja con luces, nieve y mensaje según el tiempo encima del banner.
             List<Bitmap> xb = null, xw = null;
             if (xmasOn) {
