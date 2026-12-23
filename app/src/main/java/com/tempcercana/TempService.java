@@ -1639,7 +1639,10 @@ public class TempService extends Service {
                 d.dRain = fc.dRain;
             }
             final int W = 900;
-            boolean xmasOn = Xmas.active(getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("xmas", true) ? 0 : 2);
+            // Tema: 0 normal, 1 navideño, 2 automático (navideño del 15 de diciembre al 7 de enero).
+            SharedPreferences tp = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE);
+            int theme = tp.getInt("theme", tp.getBoolean("xmas", true) ? 2 : 0);
+            boolean xmasOn = theme == 1 || (theme == 2 && Xmas.active(0));
             d.festive = xmasOn;
             Bitmap banner = ModernBanner.render(d, W);
             // Abajo se alternan el tiempo actual y la previsión por días (~6 s cada uno).

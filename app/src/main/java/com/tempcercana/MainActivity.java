@@ -37,7 +37,8 @@ public class MainActivity extends Activity {
     private EditText anomaly, tolerance;
     private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
-    private CheckBox barAlerts, xmas;
+    private CheckBox barAlerts;
+    private android.widget.RadioGroup themeGroup;
     private EditText barWind, barRain;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
     private EditText xTimes, camUrls, tweetPlace, predTimes, predPlace, alertZone;
@@ -124,10 +125,21 @@ public class MainActivity extends Activity {
         watchNotif.setChecked(p.getBoolean("watch_notif", false));
         root.addView(watchNotif);
 
-        xmas = new CheckBox(this);
-        xmas.setText("Motivos navideños en el GIF del tiempo (del 15 de diciembre al 7 de enero)");
-        xmas.setChecked(p.getBoolean("xmas", true));
-        root.addView(xmas);
+        TextView th = new TextView(this);
+        th.setText("Tema del GIF del tiempo:");
+        root.addView(th);
+        themeGroup = new android.widget.RadioGroup(this);
+        String[] topts = {"Normal (fondo oscuro)", "Navideño (fondo blanco, paisaje nevado y luces)",
+                "Automático: navideño del 15 de diciembre al 7 de enero"};
+        int curTheme = p.getInt("theme", p.getBoolean("xmas", true) ? 2 : 0);
+        for (int i = 0; i < topts.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(3000 + i);
+            rb.setText(topts[i]);
+            themeGroup.addView(rb);
+        }
+        themeGroup.check(3000 + curTheme);
+        root.addView(themeGroup);
 
         barAlerts = new CheckBox(this);
         barAlerts.setText("Viento y lluvia fuertes: mostrar su valor en la barra, al lado de la temperatura");
@@ -601,7 +613,7 @@ public class MainActivity extends Activity {
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
                 .putBoolean("bar_alerts", barAlerts.isChecked())
-                .putBoolean("xmas", xmas.isChecked())
+                .putInt("theme", Math.max(0, themeGroup.getCheckedRadioButtonId() - 3000))
                 .putInt("bar_wind_kmh", parseIntOr(barWind.getText().toString(), 40))
                 .putFloat("bar_rain_mm", (float) parseDoubleOr(barRain.getText().toString(), 2.0))
                 .putInt("watch_image", Math.max(0, watchImage.getCheckedRadioButtonId() - 2000))
