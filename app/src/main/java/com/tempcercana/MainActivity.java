@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private EditText anomaly, tolerance;
     private TextView compare, logView;
     private EditText fixedStation, fixedCoords;
-    private CheckBox barAlerts;
+    private CheckBox barAlerts, xmas;
     private EditText barWind, barRain;
     private CheckBox asConversation, moveMode, retroLcd, watchNotif, filterOutliers, gifAuto, xEnabled, xAutoOpen;
     private EditText xTimes, camUrls, tweetPlace, predTimes, predPlace, alertZone;
@@ -123,6 +123,11 @@ public class MainActivity extends Activity {
         watchNotif.setText("Notificación única: la temperatura en una sola notificación que también llega al reloj");
         watchNotif.setChecked(p.getBoolean("watch_notif", false));
         root.addView(watchNotif);
+
+        xmas = new CheckBox(this);
+        xmas.setText("Motivos navideños en el GIF del tiempo (del 15 de diciembre al 7 de enero)");
+        xmas.setChecked(p.getBoolean("xmas", true));
+        root.addView(xmas);
 
         barAlerts = new CheckBox(this);
         barAlerts.setText("Viento y lluvia fuertes: mostrar su valor en la barra, al lado de la temperatura");
@@ -596,6 +601,7 @@ public class MainActivity extends Activity {
                 .putBoolean("retro_lcd", retroLcd.isChecked())
                 .putBoolean("watch_notif", watchNotif.isChecked())
                 .putBoolean("bar_alerts", barAlerts.isChecked())
+                .putBoolean("xmas", xmas.isChecked())
                 .putInt("bar_wind_kmh", parseIntOr(barWind.getText().toString(), 40))
                 .putFloat("bar_rain_mm", (float) parseDoubleOr(barRain.getText().toString(), 2.0))
                 .putInt("watch_image", Math.max(0, watchImage.getCheckedRadioButtonId() - 2000))

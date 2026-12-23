@@ -1643,9 +1643,24 @@ public class TempService extends Service {
             // Abajo se alternan el tiempo actual y la previsión por días (~6 s cada uno).
             Bitmap week = d.dDates != null && d.dDates.length > 0 ? ModernBanner.renderWeek(d, W) : null;
             List<List<Bitmap>> cams = fetchCams(W);
+            // Navidad: franja con luces, nieve y mensaje según el tiempo encima del banner.
+            List<Bitmap> xb = null, xw = null;
+            if (Xmas.active(getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getBoolean("xmas", true) ? 0 : 2)) {
+                String msg = Xmas.message(d.code, d.temp, d.probs);
+                xb = Xmas.frames(banner, msg);
+                if (week != null) xw = Xmas.frames(week, msg);
+                banner = xb.get(0);
+                if (week != null) week = xw.get(0);
+            }
             lastBannerStill = cams.isEmpty() ? banner : stack(cams.get(0).get(0), banner);
             byte[] gif;
-            if (cams.isEmpty()) {
+            if (cams.isEmpty() && xb != null) {
+                // Sin cámaras: cada página ~6 s, con las luces y la nieve en movimiento.
+                List<Bitmap> fr = new ArrayList<>();
+                for (int k = 0; k < 12; k++) fr.add(xb.get(k % Xmas.PHASES));
+                if (xw != null) for (int k = 0; k < 12; k++) fr.add(xw.get(k % Xmas.PHASES));
+                gif = GifWriter.encode(fr, 50);
+            } else if (cams.isEmpty()) {
                 List<Bitmap> one = new ArrayList<>();
                 one.add(banner);
                 if (week != null) one.add(week);
@@ -1664,7 +1679,12 @@ public class TempService extends Service {
                 if (week != null) total = cycle * (int) Math.ceil(2.0 * block / cycle);
                 int half = total / 2;
                 List<Bitmap> frames = new ArrayList<>();
-                for (int i = 0; i < total; i++) frames.add(week == null || i < half ? banner : week);
+                for (int i = 0; i < total; i++) {
+                    boolean top = week == null || i < half;
+                    List<Bitmap> xs = top ? xb : xw;
+                    // Con Navidad, la franja cambia cada ~0,4 s (6 fotogramas).
+                    frames.add(xs != null ? xs.get((i / 6) % Xmas.PHASES) : top ? banner : week);
+                }
                 gif = GifWriter.encodeAnimatedTops(frames, 7, cams, holds, speed);
             }
             lastGifBytes = gif;
