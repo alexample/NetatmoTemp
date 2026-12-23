@@ -42,44 +42,129 @@ final class ModernBanner {
     /** Página de la semana: un día por columna con icono, máxima, mínima, barra de rango y lluvia. Mismo alto que render(). */
     private static int moonCut = BG;
 
-    /** Fondo liso oscuro o, en Navidad, verde abeto a granate con copos tenues y filo dorado. */
+    /** Fondo liso oscuro o, en Navidad, un paisaje nevado de noche (tenue, para que se lean los datos). */
     static void background(Canvas c, int w, int h, boolean festive) {
-        moonCut = festive ? 0xFF0C2A1E : BG;
+        moonCut = festive ? 0xFF0F1A33 : BG;
         if (!festive) { c.drawColor(BG); return; }
         float u = w / 600f;
+        java.util.Random r = new java.util.Random(23);
+        // Cielo nocturno.
         Paint g = new Paint();
-        g.setShader(new android.graphics.LinearGradient(0, 0, w * 0.35f, h, 0xFF0C2A1E, 0xFF2B0C16,
+        g.setShader(new android.graphics.LinearGradient(0, 0, 0, h, 0xFF070B1C, 0xFF1A2442,
                 android.graphics.Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, g);
-        // Copos de nieve grandes y muy tenues.
-        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
-        f.setStyle(Paint.Style.STROKE);
-        f.setStrokeCap(Paint.Cap.ROUND);
-        java.util.Random r = new java.util.Random(11);
-        for (int k = 0; k < 14; k++) {
-            float x = r.nextFloat() * w, y = r.nextFloat() * h, rr = (8 + r.nextFloat() * 18) * u;
-            f.setStrokeWidth((1.2f + r.nextFloat()) * u);
-            f.setColor(android.graphics.Color.argb(18 + r.nextInt(18), 255, 255, 255));
-            flake(c, x, y, rr, f);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Estrellas.
+        for (int k = 0; k < 70; k++) {
+            p.setColor(android.graphics.Color.argb(60 + r.nextInt(110), 255, 255, 240));
+            c.drawCircle(r.nextFloat() * w, r.nextFloat() * h * 0.6f, (0.5f + r.nextFloat() * 0.9f) * u, p);
         }
+        // Luna con halo (abajo a la izquierda del icono del tiempo, sin taparlo).
+        float mx = w * 0.62f, my = 52 * u;
+        p.setShader(new android.graphics.RadialGradient(mx, my, 40 * u, 0x33FFF6D5, 0x00FFF6D5,
+                android.graphics.Shader.TileMode.CLAMP));
+        c.drawCircle(mx, my, 40 * u, p);
+        p.setShader(null);
+        p.setColor(0xCCFFF3CF);
+        c.drawCircle(mx, my, 13 * u, p);
+        // Montañas nevadas al fondo (picos con cumbre blanca).
+        Paint mt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        for (int k = 0; k < 7; k++) {
+            float cx = (k + 0.2f + r.nextFloat() * 0.6f) * w / 6.5f, ph = (50 + r.nextFloat() * 45) * u;
+            float half = ph * (1.3f + r.nextFloat() * 0.5f), base = h * 0.64f;
+            android.graphics.Path m = new android.graphics.Path();
+            m.moveTo(cx - half, base); m.lineTo(cx, base - ph); m.lineTo(cx + half, base); m.close();
+            mt.setColor(k % 2 == 0 ? 0xFF243050 : 0xFF2C3859);
+            c.drawPath(m, mt);
+            float f = 0.32f; // cumbre nevada con borde irregular
+            android.graphics.Path cap = new android.graphics.Path();
+            cap.moveTo(cx, base - ph);
+            cap.lineTo(cx + half * f, base - ph * (1 - f));
+            cap.lineTo(cx + half * f * 0.45f, base - ph * (1 - f * 0.75f));
+            cap.lineTo(cx, base - ph * (1 - f));
+            cap.lineTo(cx - half * f * 0.5f, base - ph * (1 - f * 0.8f));
+            cap.lineTo(cx - half * f, base - ph * (1 - f));
+            cap.close();
+            mt.setColor(0xFF8C97B5);
+            c.drawPath(cap, mt);
+        }
+        // Lomas cercanas de nieve.
+        hills(c, w, h, u, h * 0.80f, 14 * u, 0xFF323E5C, 0, r, 3);
+        // Abetos nevados y casitas con ventanas encendidas sobre las lomas.
+        for (int k = 0; k < 16; k++) {
+            float x = r.nextFloat() * w, base = h * (0.80f + r.nextFloat() * 0.06f), s2 = (12 + r.nextFloat() * 16) * u;
+            tree(c, x, base, s2);
+        }
+        float[] hx = {0.08f, 0.21f, 0.47f, 0.74f, 0.9f};
+        for (int k = 0; k < hx.length; k++) house(c, w * hx[k], h * 0.86f, (16 + (k % 2) * 5) * u, u);
+        // Suelo nevado.
+        p.setColor(0xFF2E3956);
+        c.drawRect(0, h * 0.9f, w, h, p);
+        // Velo oscuro para que el texto destaque.
+        p.setColor(0x6A080B14);
+        c.drawRect(0, 0, w, h, p);
         // Filo dorado arriba y abajo.
-        Paint gold = new Paint();
-        gold.setColor(0xFFC9A227);
-        c.drawRect(0, 0, w, 2 * u, gold);
-        c.drawRect(0, h - 2 * u, w, h, gold);
+        p.setColor(0xFFC9A227);
+        c.drawRect(0, 0, w, 2 * u, p);
+        c.drawRect(0, h - 2 * u, w, h, p);
     }
 
-    private static void flake(Canvas c, float x, float y, float r, Paint p) {
-        for (int i = 0; i < 6; i++) {
-            double a = i * Math.PI / 3;
-            float ex = x + (float) Math.cos(a) * r, ey = y + (float) Math.sin(a) * r;
-            c.drawLine(x, y, ex, ey, p);
-            float mx = x + (float) Math.cos(a) * r * 0.6f, my = y + (float) Math.sin(a) * r * 0.6f;
-            for (int sgn = -1; sgn <= 1; sgn += 2) {
-                double b = a + sgn * Math.PI / 4;
-                c.drawLine(mx, my, mx + (float) Math.cos(b) * r * 0.3f, my + (float) Math.sin(b) * r * 0.3f, p);
-            }
+    private static void hills(Canvas c, int w, int h, float u, float base, float amp, int col, int snow,
+                              java.util.Random r, int n) {
+        android.graphics.Path path = new android.graphics.Path();
+        path.moveTo(0, h);
+        float step = w / (float) n;
+        float[] tops = new float[n + 1];
+        for (int i = 0; i <= n; i++) tops[i] = base - amp * (0.4f + r.nextFloat());
+        path.lineTo(0, tops[0]);
+        for (int i = 0; i < n; i++) {
+            float x0 = i * step, x1 = x0 + step;
+            path.quadTo(x0 + step / 2, tops[i] - amp * 0.9f, x1, tops[i + 1]);
         }
+        path.lineTo(w, h);
+        path.close();
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(col);
+        c.drawPath(path, p);
+        if (snow != 0) {
+            // Cumbres nevadas: el mismo perfil, recortado a una franja estrecha.
+            c.save();
+            android.graphics.Path clip = new android.graphics.Path();
+            clip.moveTo(0, 0); clip.lineTo(w, 0); clip.lineTo(w, base - amp * 0.75f); clip.lineTo(0, base - amp * 0.75f); clip.close();
+            c.clipPath(clip);
+            p.setColor(snow);
+            c.drawPath(path, p);
+            c.restore();
+        }
+    }
+
+    private static void tree(Canvas c, float x, float base, float s) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF15302A);
+        for (int l = 0; l < 3; l++) {
+            float top = base - s * (1.6f - l * 0.45f), bot = top + s * 0.75f, half = s * (0.28f + l * 0.12f);
+            android.graphics.Path t = new android.graphics.Path();
+            t.moveTo(x, top); t.lineTo(x - half, bot); t.lineTo(x + half, bot); t.close();
+            c.drawPath(t, p);
+        }
+        p.setColor(0xFF6D7894); // nieve en la punta
+        android.graphics.Path sn = new android.graphics.Path();
+        float top = base - s * 1.6f;
+        sn.moveTo(x, top); sn.lineTo(x - s * 0.12f, top + s * 0.22f); sn.lineTo(x + s * 0.12f, top + s * 0.22f); sn.close();
+        c.drawPath(sn, p);
+    }
+
+    private static void house(Canvas c, float x, float base, float s, float u) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF2B2230);
+        c.drawRect(x - s * 0.6f, base - s * 0.8f, x + s * 0.6f, base, p);
+        p.setColor(0xFF7B86A3); // tejado nevado
+        android.graphics.Path roof = new android.graphics.Path();
+        roof.moveTo(x - s * 0.75f, base - s * 0.78f); roof.lineTo(x, base - s * 1.3f); roof.lineTo(x + s * 0.75f, base - s * 0.78f); roof.close();
+        c.drawPath(roof, p);
+        p.setColor(0xFFFFC45A); // ventanas encendidas
+        c.drawRect(x - s * 0.4f, base - s * 0.55f, x - s * 0.12f, base - s * 0.3f, p);
+        c.drawRect(x + s * 0.12f, base - s * 0.55f, x + s * 0.4f, base - s * 0.3f, p);
     }
 
     static Bitmap renderWeek(Data d, int w) {
