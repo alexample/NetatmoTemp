@@ -27,6 +27,12 @@ public class GifWriter {
     /** Fotogramas de diseño plano: paleta con los 255 colores más frecuentes de todos ellos. */
     public static byte[] encodeFlat(List<Bitmap> frames, int delayCs) throws IOException {
         int w = frames.get(0).getWidth(), h = frames.get(0).getHeight();
+        // Si alguna página tiene otro tamaño, se ajusta a la primera en vez de fallar.
+        frames = new java.util.ArrayList<>(frames);
+        for (int f = 1; f < frames.size(); f++) {
+            Bitmap fb = frames.get(f);
+            if (fb.getWidth() != w || fb.getHeight() != h) frames.set(f, Bitmap.createScaledBitmap(fb, w, h, true));
+        }
         int[] all = new int[w * h * frames.size()];
         for (int f = 0; f < frames.size(); f++) frames.get(f).getPixels(all, f * w * h, w, 0, 0, w, h);
         int[] top = topColors(all, all.length, 255);

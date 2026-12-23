@@ -188,8 +188,9 @@ final class Wave {
     /** Página del GIF con la forma de onda y las llegadas estimadas de las ondas P y S. */
     static Bitmap page(Trace t, Quakes.Quake q) {
         int w = QuakeGif.W, h = QuakeGif.MAP_H + QuakeGif.CARD_H;
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(Math.round(w * QuakeGif.K), Math.round(h * QuakeGif.K), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
+        c.scale(QuakeGif.K, QuakeGif.K); // mismo tamaño (900 px) que las demás páginas del GIF
         c.drawColor(QuakeGif.BG);
         Locale es = new Locale("es", "ES");
         Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
