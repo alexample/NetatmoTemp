@@ -1710,6 +1710,18 @@ public class TempService extends Service {
             return uri;
         } catch (Throwable e) {
             AppLog.add(this, "ERROR GIF (" + fileName + "): " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            if (android.os.Build.VERSION.SDK_INT < 29 && String.valueOf(e.getMessage()).contains("Permission denied")) {
+                // Tras reinstalar en Android 9 o anterior se pierde el permiso de almacenamiento: avisar.
+                Notification pn = new Notification.Builder(this, REPORT_CHANNEL)
+                        .setSmallIcon(android.R.drawable.stat_notify_error)
+                        .setContentTitle("NetatmoTemp no puede guardar el GIF")
+                        .setContentText("Falta el permiso de almacenamiento: toca para abrir la app y concederlo")
+                        .setAutoCancel(true)
+                        .setContentIntent(PendingIntent.getActivity(this, 4601, new Intent(this, MainActivity.class),
+                                PendingIntent.FLAG_IMMUTABLE))
+                        .build();
+                getSystemService(NotificationManager.class).notify(4601, pn);
+            }
             getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).edit()
                     .putString("last_error", DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date())
                             + " · GIF: " + e.getClass().getSimpleName() + ": " + e.getMessage()).apply();

@@ -655,6 +655,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 7) {
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+                checkStoragePermission();
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             startTempService();
         } else {
@@ -662,9 +667,36 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean storageAsked = false;
+
+    /**
+     * Android 9 o anterior: sin el permiso de almacenamiento no se pueden guardar el GIF ni el texto
+     * (tras desinstalar e instalar se pierde). Se pide al abrir la app; si se denegó para siempre,
+     * se ofrece abrir los ajustes de la app.
+     */
+    private void checkStoragePermission() {
+        if (Build.VERSION.SDK_INT >= 29
+                || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) return;
+        if (!storageAsked) {
+            storageAsked = true;
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7);
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Falta el permiso de almacenamiento")
+                .setMessage("Sin él no se pueden guardar el GIF ni el texto en Descargas/NetatmoTemp. "
+                        + "Abre Permisos → Almacenamiento y actívalo.")
+                .setPositiveButton("Abrir ajustes", (d, w) -> startActivity(new Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Ahora no", null)
+                .show();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        checkStoragePermission();
         // El servicio renueva el token: mostrar siempre el vigente (si no lo estás editando).
         if (refreshToken != null && refreshToken.getText().toString().trim().equals(shownRefresh)) {
             String cur = getSharedPreferences(NetatmoClient.PREFS, MODE_PRIVATE).getString("refresh_token", "");
