@@ -15,7 +15,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             Sched.scheduleWatch(c);
             return;
         }
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(a)) Sched.runNow(c);
+        if (!Boot.is(a)) Sched.runNow(c);
         else Sched.scheduleWatch(c);
         Sched.schedule(c);
     }
